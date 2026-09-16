@@ -1,5 +1,7 @@
-import type { FastifyInstance, FastifyRequest, FastifyReply, FastifyPluginAsync } from 'fastify';
-import { DebugOptions, LogData } from '../types';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { DebugOptions, LogData } from '../core/types.js';
+import { redactHeaders, redactBody } from '../core/redactor.js';
+import chalk from 'chalk';
 
 export interface FastifyDebugOptions extends DebugOptions {
   logErrorsOnly?: boolean;

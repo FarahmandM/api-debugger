@@ -37,7 +37,6 @@ export const SENSITIVE_HEADERS = [
   'refresh-token',
   'refresh_token',
   'x-auth-token',
-  'x-auth-token',
   'x-csrf-token',
   'csrf-token',
   'csrf_token',

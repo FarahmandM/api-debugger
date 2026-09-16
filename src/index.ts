@@ -1,7 +1,4 @@
-export { createDebugFetch } from './debugFetch';
-export { Logger } from './logger';
-export { redactHeaders, redactBody } from './redactor';
-export * from './types';
-
-import { createDebugFetch } from './debugFetch';
-export default createDebugFetch();
+export { executeRequest } from './core/fetcher.js';
+export { redactHeaders, redactBody } from './core/redactor.js';
+export { exportToJson, loadHistory } from './core/history.js';
+export * from './core/types.js';

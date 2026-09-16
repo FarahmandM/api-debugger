@@ -1,6 +1,6 @@
 import chalk from 'chalk';
-import { LogData } from './types';
-import { redactHeaders, redactBody } from './redactor';
+import { LogData } from './types.js';
+import { redactHeaders, redactBody } from './redactor.js';
 
 export class Logger {
   private verbose: boolean;

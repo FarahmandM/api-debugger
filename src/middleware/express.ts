@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
-import { createDebugFetch } from '../debugFetch';
-import { DebugOptions, LogData } from '../types';
-import { redactHeaders, redactBody } from '../redactor';
+import { DebugOptions, LogData } from '../core/types.js';
+import { redactHeaders, redactBody } from '../core/redactor.js';
+import { exportToJson } from '../core/history.js';
+import chalk from 'chalk';
 
 export interface ExpressDebugOptions extends DebugOptions {
   logErrorsOnly?: boolean;
@@ -28,17 +29,13 @@ export interface ExpressDebugOptions extends DebugOptions {
  * ```
  */
 export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandler {
-  const debugFetch = createDebugFetch({
-    verbose: options.verbose,
-    redact: options.redact !== false,
-    exportJson: options.exportJson,
-  });
-
   const logErrorsOnly = options.logErrorsOnly ?? false;
   const excludePaths = options.excludePaths ?? [];
   const logRequestBody = options.logRequestBody ?? true;
   const logResponseBody = options.logResponseBody ?? true;
   const maxBodySize = options.maxBodySize ?? 10240; // 10KB default
+  const verbose = options.verbose ?? false;
+  const shouldRedact = options.redact !== false;
 
   return (req: Request, res: Response, next: NextFunction) => {
     if (excludePaths.some(path => req.path.startsWith(path) || req.path === path)) {
@@ -51,43 +48,42 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
     const originalEnd = res.end.bind(res);
 
     let responseBody: unknown;
-    let responseBodyLogged = false;
+    let responseBodyCaptured = false;
 
-    res.send = function(body: any): Response {
-      if (!responseBodyLogged && logResponseBody) {
+    res.send = function (body: any): Response {
+      if (!responseBodyCaptured && logResponseBody) {
         responseBody = body;
-        responseBodyLogged = true;
+        responseBodyCaptured = true;
       }
       return originalSend(body);
     };
 
-    res.json = function(body: any): Response {
-      if (!responseBodyLogged && logResponseBody) {
+    res.json = function (body: any): Response {
+      if (!responseBodyCaptured && logResponseBody) {
         responseBody = body;
-        responseBodyLogged = true;
+        responseBodyCaptured = true;
       }
       return originalJson(body);
     };
 
-    res.end = function(chunk?: any, encoding?: any, cb?: any): Response {
-      if (!responseBodyLogged && logResponseBody && chunk) {
+    res.end = function (chunk?: any, encoding?: any, cb?: any): Response {
+      if (!responseBodyCaptured && logResponseBody && chunk) {
         try {
           responseBody = JSON.parse(chunk.toString());
         } catch {
           responseBody = chunk.toString();
         }
-        responseBodyLogged = true;
+        responseBodyCaptured = true;
       }
       return originalEnd(chunk, encoding, cb);
     };
 
     res.on('finish', () => {
       const duration = Math.round(performance.now() - startTime);
-      
-      if (logErrorsOnly && res.statusCode < 400) {
-        return;
-      }
 
+      if (logErrorsOnly && res.statusCode < 400) return;
+
+      // Build request body
       let requestBody: unknown;
       if (logRequestBody && req.body) {
         const bodyStr = JSON.stringify(req.body);
@@ -98,11 +94,12 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
         }
       }
 
-      let responseBodyLogged = responseBody;
-      if (responseBodyLogged) {
-        const bodyStr = JSON.stringify(responseBodyLogged);
+      // Build response body
+      let finalResponseBody = responseBody;
+      if (responseBodyCaptured && finalResponseBody) {
+        const bodyStr = JSON.stringify(finalResponseBody);
         if (bodyStr.length > maxBodySize) {
-          responseBodyLogged = `[BODY TOO LARGE - ${bodyStr.length} bytes]`;
+          finalResponseBody = `[BODY TOO LARGE - ${bodyStr.length} bytes]`;
         }
       }
 
@@ -117,43 +114,48 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
           status: res.statusCode,
           statusText: res.statusMessage || getStatusText(res.statusCode),
           headers: res.getHeaders() as Record<string, string>,
-          body: responseBodyLogged,
+          body: finalResponseBody,
         },
         duration,
         timestamp: new Date(),
       };
 
-      const logger = options.logger;
-      if (logger) {
-        logger(logData);
-      } else {
-        const { Logger } = require('../logger');
-        const log = new Logger(options.verbose ?? false);
-        log.log(logData, options.redact !== false);
+      // Apply redaction
+      if (shouldRedact) {
+        logData.request.headers = redactHeaders(logData.request.headers);
+        logData.response.headers = redactHeaders(logData.response.headers);
+        if (logData.request.body) logData.request.body = redactBody(logData.request.body);
+        if (logData.response.body) logData.response.body = redactBody(logData.response.body);
       }
 
+      // Custom logger or default console output
+      if (options.logger) {
+        options.logger(logData);
+      } else {
+        printLog(logData, verbose);
+      }
+
+      // Export to JSON if configured
       if (options.exportJson) {
-        const fs = require('fs/promises');
-        const timestamp = logData.timestamp.toISOString();
-        
-        fs.readFile(options.exportJson, 'utf-8')
-          .then((content: string) => {
-            const existing = JSON.parse(content);
-            const logs = Array.isArray(existing) ? existing : [];
-            logs.push(logData);
-            return fs.writeFile(options.exportJson, JSON.stringify(logs, null, 2));
-          })
-          .catch(() => {
-            return fs.writeFile(options.exportJson, JSON.stringify([logData], null, 2));
-          })
-          .catch(() => {
-            // silent fail for export errors
-          });
+        exportToJson(logData, options.exportJson!);
       }
     });
 
     next();
   };
+}
+
+function printLog(data: LogData, verbose: boolean): void {
+  console.log(chalk.cyan(`${data.request.method} ${data.request.url}`));
+  if (verbose && data.request.headers) {
+    console.log(chalk.gray('→ Headers:'));
+    for (const [key, value] of Object.entries(data.request.headers)) {
+      console.log(chalk.gray(`  ${key}: ${value}`));
+    }
+  }
+  const statusColor = data.response.status >= 400 ? chalk.red : chalk.green;
+  console.log(statusColor(`← ${data.response.status} ${data.response.statusText}`));
+  console.log(chalk.yellow(`Duration: ${data.duration}ms\n`));
 }
 
 function getStatusText(status: number): string {

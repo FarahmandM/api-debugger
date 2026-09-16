@@ -1,4 +1,4 @@
-import { SENSITIVE_HEADERS, SENSITIVE_BODY_FIELDS } from './types';
+import { SENSITIVE_HEADERS, SENSITIVE_BODY_FIELDS } from './types.js';
 
 export function redactHeaders(headers: Record<string, string>): Record<string, string> {
   const redacted: Record<string, string> = {};
