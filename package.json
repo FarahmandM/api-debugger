@@ -32,7 +32,10 @@
     "start": "node bin/api-debugger.js",
     "test": "npm run build && node --test \"test/*.test.js\"",
     "prepare": "npm run build",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm test",
+    "docs:dev": "npm --prefix docs run dev",
+    "docs:build": "npm --prefix docs run build",
+    "docs:screenshots": "npm run build && FORCE_COLOR=1 node docs/scripts/render-screenshots.mjs"
   },
   "dependencies": {
     "chalk": "^5.3.0",

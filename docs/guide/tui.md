@@ -1,0 +1,102 @@
+# Interactive TUI
+
+Run `api-debugger` with no command to open the full-screen interface:
+
+```bash
+api-debugger
+```
+
+```bash
+api-debugger --dir path/to/data      # use another data directory
+api-debugger --no-redact             # start with secrets visible
+```
+
+![The TUI](/tui-response.svg)
+
+The screen has four parts:
+
+- **Title bar:** the data directory, and whether secrets are masked.
+- **Collections** (left): your collections, each holding saved requests, followed by **History**, every request sent from the TUI.
+- **Inspector** (right): the selected request and its last response, in three tabs.
+- **Status line and key bar:** messages and the function keys, Norton/Midnight Commander style.
+
+The active pane has a double cyan border. **Tab** switches panes.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| <kbd>Tab</kbd> | Switch between Collections and Inspector |
+| <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd> | Move the cursor (left pane) or scroll (right pane) |
+| <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> | Jump |
+| <kbd>Enter</kbd> or <kbd>→</kbd> | Expand or collapse a folder, open a request, or cycle Inspector tabs |
+| <kbd>←</kbd> | Collapse, jump to the parent folder, or go back to the tree |
+| <kbd>F1</kbd> <kbd>?</kbd> | Help |
+| <kbd>F2</kbd> <kbd>s</kbd> | Send the selected request, or re-send a history entry |
+| <kbd>F3</kbd> <kbd>v</kbd> | Cycle Inspector tabs: Request → Response → Headers |
+| <kbd>F4</kbd> <kbd>e</kbd> | Edit the request (on a history entry: save it to a collection) |
+| <kbd>F7</kbd> <kbd>n</kbd> | New request |
+| <kbd>F8</kbd> <kbd>d</kbd> <kbd>Del</kbd> | Delete the request, collection or history entry |
+| <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
+| <kbd>F10</kbd> <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
+
+::: tip No function keys?
+Some terminals, laptops and tmux setups capture F-keys. The digits work instead, like in Midnight Commander: <kbd>1</kbd> is Help, <kbd>2</kbd> is Send, through to <kbd>0</kbd> for Quit. So do the letter shortcuts in the table.
+:::
+
+## The Inspector
+
+| Tab | Shows |
+| --- | --- |
+| **Request** | The saved headers and body, with <code v-pre>{{variables}}</code> as written |
+| **Response** | Status, duration, time, and the body (pretty-printed JSON or text) |
+| **Headers** | The response headers, then the headers that were actually sent (after variables were filled in) |
+
+![Response headers with a masked cookie](/tui-headers.svg)
+
+A counter such as `1-24/80` appears next to the tabs when the content is longer than the pane. Focus the Inspector with **Tab** and scroll with the arrows or <kbd>PgUp</kbd>/<kbd>PgDn</kbd>.
+
+## Editing requests
+
+**F4** opens the editor for the selected request, and **F7** opens it for a new one.
+
+![The request editor](/tui-editor.svg)
+
+| Field | Notes |
+| --- | --- |
+| Collection | Type an existing collection's name to move the request, or a new name to create a collection |
+| Name | Shown in the tree |
+| Method | Type it, or press <kbd>←</kbd>/<kbd>→</kbd> to cycle through `GET POST PUT PATCH DELETE HEAD OPTIONS` |
+| URL | `http://` is added when there is no scheme. <code v-pre>{{variables}}</code> are filled in when sending |
+| Headers | One `Name: value` per line |
+| Body | Any text, usually JSON. Not sent with `GET` or `HEAD` |
+
+In the editor:
+
+| Key | Action |
+| --- | --- |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous field |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Previous / next field (in Headers and Body: previous / next line) |
+| <kbd>Enter</kbd> | Next field (in Headers and Body: new line) |
+| <kbd>Home</kbd> <kbd>End</kbd>, <kbd>Ctrl</kbd>+<kbd>A</kbd> <kbd>Ctrl</kbd>+<kbd>E</kbd> | Start / end of the line |
+| <kbd>Ctrl</kbd>+<kbd>U</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | Delete to start of line / to end of line / the previous word |
+| <kbd>F2</kbd> or <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save |
+| <kbd>Esc</kbd> | Cancel |
+
+Pasting works too.
+
+## History
+
+Every request sent from the TUI is added to **History**, newest first, and saved to `history.json` in the data directory. The last 200 are kept.
+
+- **F2** on a history entry sends it again.
+- **F4** turns it into a saved request.
+- **F8** removes one entry. On the *History* heading, it clears them all.
+
+::: warning History is stored redacted
+Secrets are masked before history is written to disk. An entry whose URL, headers or body contains `[REDACTED]` can't be re-sent as it is, since the server would receive the placeholder. Press **F4** to save it to a collection, put the real value back (preferably as <code v-pre>{{$env.NAME}}</code>), and send it from there.
+:::
+
+## Secrets on screen
+
+**F9** switches masking on and off for the session, and the title bar shows the current state. Masking only changes what you see: requests always go out with the real values. See [Secret redaction](./redaction) for the rules.

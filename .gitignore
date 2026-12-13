@@ -113,3 +113,6 @@ Desktop.ini
 *.jsonl
 request-log.json
 logs.json
+# Docs site (VitePress)
+docs/.vitepress/dist/
+docs/.vitepress/cache/
