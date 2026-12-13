@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 # npm trusted publishing (OIDC): no npm token is stored on GitHub. On
-# npmjs.com the package must list this repository and `publish.yml` as a
-# trusted publisher.
+# npmjs.com the package lists this repository, `publish.yml` and the
+# environment `npm` as its trusted publisher; all three must match.
 permissions:
   contents: read
   id-token: write
@@ -17,6 +17,8 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Must match the environment set on npmjs.com's Trusted Publisher entry.
+    environment: npm
     permissions:
       contents: read
       id-token: write
