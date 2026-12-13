@@ -236,7 +236,7 @@ Publishing is automated by [`.github/workflows/publish.yml`](.github/workflows/p
 1. Bump the version: `npm version patch` (or `minor` / `major`), then push the commit and tag with `git push --follow-tags`.
 2. On GitHub, create a release from that tag (e.g. `v2.0.1`). The tag must match the version in `package.json`.
 
-The workflow then tests the package and publishes it to npm with provenance. Pre-releases are published under the `next` dist-tag. It needs an `NPM_TOKEN` repository secret (Settings → Secrets and variables → Actions) holding an npm automation or granular access token with publish rights to `api-debugger`.
+The workflow then tests the package and publishes it to npm with provenance. Pre-releases are published under the `next` dist-tag. It uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored on GitHub: on npmjs.com, the package's Settings → Trusted Publisher must list GitHub Actions with owner `FarahmandM`, repository `api-debugger` and workflow `publish.yml`.
 
 ## License
 

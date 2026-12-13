@@ -4,9 +4,11 @@ on:
   release:
     types: [published]
 
+# npm trusted publishing (OIDC): no NPM_TOKEN secret is needed. The package
+# must list this repository and workflow as a trusted publisher on npmjs.com.
 permissions:
   contents: read
-  id-token: write # npm provenance
+  id-token: write
 
 jobs:
   publish:
@@ -16,9 +18,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
           cache: npm
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest
 
       - name: Check that the release tag matches package.json
         run: |
@@ -36,9 +41,7 @@ jobs:
       - name: Publish
         run: |
           if [ "${{ github.event.release.prerelease }}" = "true" ]; then
-            npm publish --provenance --access public --tag next
+            npm publish --access public --tag next
           else
-            npm publish --provenance --access public
+            npm publish --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
