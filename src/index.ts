@@ -1,4 +1,19 @@
 export { executeRequest } from './core/fetcher.js';
-export { redactHeaders, redactBody } from './core/redactor.js';
-export { exportToJson, loadHistory } from './core/history.js';
+export type { FetchResult, ExecuteOptions } from './core/fetcher.js';
+export {
+  redactHeaders,
+  redactBody,
+  redactUrl,
+  redactLog,
+  isSensitiveHeader,
+  isSensitiveField,
+  containsRedacted,
+} from './core/redactor.js';
+export { exportToJson, loadHistory, saveHistory } from './core/history.js';
+export { Logger, formatLog } from './core/logger.js';
+export { report } from './core/report.js';
+export { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.js';
+export { loadEnvironment, interpolate, resolveRequest } from './core/environment.js';
+export { normalizeHeaders, parseHeaderLines, formatHeaderLines } from './core/headers.js';
+export { getStatusText } from './core/status.js';
 export * from './core/types.js';

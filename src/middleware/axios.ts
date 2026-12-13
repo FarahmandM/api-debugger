@@ -1,28 +1,76 @@
-import type { AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from 'axios';
+import type { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { DebugOptions, LogData } from '../core/types.js';
-import { redactHeaders, redactBody } from '../core/redactor.js';
-import chalk from 'chalk';
+import { normalizeHeaders } from '../core/headers.js';
+import { toLoggableBody } from '../core/body.js';
+import { getStatusText } from '../core/status.js';
+import { report } from '../core/report.js';
 
-export function createDebugAxios(
-  axiosInstance: AxiosInstance,
-  options: DebugOptions = {}
-): AxiosInstance {
-  const shouldRedact = options.redact !== false;
-  const verbose = options.verbose ?? false;
+const START = Symbol('apiDebuggerStart');
+type TimedConfig = InternalAxiosRequestConfig & { [START]?: number };
 
-  axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    (config as any).__startTime = performance.now();
+function buildUrl(config: InternalAxiosRequestConfig): string {
+  const url = config.url ?? '';
+  let full = url;
+  if (config.baseURL && !/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) {
+    full = `${config.baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+  }
+  if (config.params && typeof config.params === 'object') {
+    const search = new URLSearchParams();
+    for (const [k, v] of Object.entries(config.params as Record<string, unknown>)) {
+      if (v === undefined || v === null) continue;
+      search.append(k, String(v));
+    }
+    const qs = search.toString();
+    if (qs) full += (full.includes('?') ? '&' : '?') + qs;
+  }
+  return full;
+}
+
+function toLog(config: TimedConfig, response?: AxiosResponse, error?: AxiosError): LogData {
+  const start = config[START] ?? performance.now();
+  const status = response?.status ?? 0;
+  const data: LogData = {
+    request: {
+      method: (config.method ?? 'GET').toUpperCase(),
+      url: buildUrl(config),
+      headers: normalizeHeaders(config.headers),
+      body: toLoggableBody(config.data),
+    },
+    response: {
+      status,
+      statusText: response?.statusText || getStatusText(status),
+      headers: normalizeHeaders(response?.headers),
+      body: toLoggableBody(response?.data),
+    },
+    duration: Math.round(performance.now() - start),
+    timestamp: new Date().toISOString(),
+  };
+  if (!response && error) data.error = error.code ? `${error.code}: ${error.message}` : error.message;
+  return data;
+}
+
+/**
+ * Adds logging interceptors to an axios instance and returns the same instance.
+ *
+ * @example
+ * ```typescript
+ * const api = createDebugAxios(axios.create({ baseURL: 'https://api.example.com' }), { verbose: true });
+ * ```
+ */
+export function createDebugAxios(axiosInstance: AxiosInstance, options: DebugOptions = {}): AxiosInstance {
+  axiosInstance.interceptors.request.use((config: TimedConfig) => {
+    config[START] = performance.now();
     return config;
   });
 
   axiosInstance.interceptors.response.use(
-    (response: AxiosResponse) => {
-      logAxiosResponse(response, options, shouldRedact, verbose);
+    async (response: AxiosResponse) => {
+      await report(toLog(response.config as TimedConfig, response), options);
       return response;
     },
-    (error) => {
-      if (error.response) {
-        logAxiosResponse(error.response, options, shouldRedact, verbose);
+    async (error: AxiosError) => {
+      if (error?.config) {
+        await report(toLog(error.config as TimedConfig, error.response, error), options);
       }
       return Promise.reject(error);
     }
@@ -31,59 +79,4 @@ export function createDebugAxios(
   return axiosInstance;
 }
 
-function logAxiosResponse(
-  response: AxiosResponse,
-  options: DebugOptions,
-  shouldRedact: boolean,
-  verbose: boolean
-): void {
-  const config = response.config as any;
-  const startTime = config.__startTime || performance.now();
-  const duration = Math.round(performance.now() - startTime);
-
-  let requestBody: unknown;
-  if (config.data) {
-    try {
-      requestBody = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
-    } catch {
-      requestBody = config.data;
-    }
-  }
-
-  const logData: LogData = {
-    request: {
-      method: (config.method || 'GET').toUpperCase(),
-      url: `${config.baseURL || ''}${config.url || ''}`,
-      headers: config.headers ? Object.fromEntries(
-        Object.entries(config.headers).filter(([, v]) => typeof v === 'string')
-      ) as Record<string, string> : {},
-      body: requestBody,
-    },
-    response: {
-      status: response.status,
-      statusText: response.statusText || '',
-      headers: response.headers ? Object.fromEntries(
-        Object.entries(response.headers).filter(([, v]) => typeof v === 'string')
-      ) as Record<string, string> : {},
-      body: response.data,
-    },
-    duration,
-    timestamp: new Date(),
-  };
-
-  if (shouldRedact) {
-    logData.request.headers = redactHeaders(logData.request.headers);
-    logData.response.headers = redactHeaders(logData.response.headers);
-    if (logData.request.body) logData.request.body = redactBody(logData.request.body);
-    if (logData.response.body) logData.response.body = redactBody(logData.response.body);
-  }
-
-  if (options.logger) {
-    options.logger(logData);
-  } else {
-    console.log(chalk.cyan(`${logData.request.method} ${logData.request.url}`));
-    const statusColor = logData.response.status >= 400 ? chalk.red : chalk.green;
-    console.log(statusColor(`← ${logData.response.status} ${logData.response.statusText}`));
-    console.log(chalk.yellow(`Duration: ${logData.duration}ms\n`));
-  }
-}
+export default createDebugAxios;

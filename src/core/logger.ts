@@ -1,66 +1,72 @@
 import chalk from 'chalk';
 import { LogData } from './types.js';
-import { redactHeaders, redactBody } from './redactor.js';
+import { redactLog } from './redactor.js';
+import { formatBody } from './body.js';
+
+export interface FormatOptions {
+  verbose?: boolean;
+  redact?: boolean;
+}
+
+function statusColor(status: number) {
+  if (status === 0 || status >= 500) return chalk.red;
+  if (status >= 400) return chalk.yellow;
+  if (status >= 300) return chalk.blue;
+  return chalk.green;
+}
+
+/** Renders a log entry as coloured, human-readable text. */
+export function formatLog(input: LogData, { verbose = false, redact = true }: FormatOptions = {}): string {
+  const data = redact ? redactLog(input) : input;
+  const { request, response, duration } = data;
+  const lines: string[] = [];
+
+  lines.push(chalk.cyan.bold(`${request.method} ${request.url}`));
+
+  if (verbose) {
+    const reqHeaders = Object.entries(request.headers);
+    if (reqHeaders.length) {
+      lines.push(chalk.gray('→ Headers:'));
+      for (const [key, value] of reqHeaders) lines.push(chalk.gray(`  ${key}: ${value}`));
+    }
+    if (request.body !== undefined) {
+      lines.push(chalk.gray('→ Body:'));
+      lines.push(chalk.gray(formatBody(request.body)));
+    }
+    lines.push('');
+  }
+
+  if (data.error) {
+    lines.push(chalk.red(`✖ ${data.error}`));
+  } else {
+    lines.push(statusColor(response.status)(`← ${response.status} ${response.statusText}`));
+    if (verbose) {
+      const resHeaders = Object.entries(response.headers);
+      if (resHeaders.length) {
+        lines.push(chalk.gray('← Headers:'));
+        for (const [key, value] of resHeaders) lines.push(chalk.gray(`  ${key}: ${value}`));
+      }
+      if (response.body !== undefined) {
+        lines.push(chalk.gray('← Body:'));
+        lines.push(formatBody(response.body));
+      }
+    }
+  }
+
+  lines.push(chalk.yellow(`Duration: ${duration}ms`));
+  return lines.join('\n');
+}
 
 export class Logger {
   private verbose: boolean;
+  private write: (text: string) => void;
 
-  constructor(verbose: boolean = false) {
+  constructor(verbose = false, write: (text: string) => void = (t) => console.log(t)) {
     this.verbose = verbose;
+    this.write = write;
   }
 
-  log(data: LogData, redact: boolean = true): void {
-    const { request, response, duration } = data;
-    
-    // request line
-    console.log(chalk.cyan(`${request.method} ${request.url}`));
-    
-    // request headers
-    const reqHeaders = redact ? redactHeaders(request.headers) : request.headers;
-    console.log(chalk.gray('→ Headers:'));
-    for (const [key, value] of Object.entries(reqHeaders)) {
-      console.log(chalk.gray(`  ${key}: ${value}`));
-    }
-    
-    // request body
-    if (request.body) {
-      const reqBody = redact ? redactBody(request.body) : request.body;
-      const bodyStr = typeof reqBody === 'string' 
-        ? reqBody 
-        : JSON.stringify(reqBody, null, 2);
-      
-      console.log(chalk.gray('→ Body:'));
-      console.log(chalk.gray(bodyStr));
-    }
-    
-    console.log(); // empty line
-    
-    // response status
-    const statusColor = response.status >= 400 ? chalk.red : chalk.green;
-    console.log(statusColor(`← ${response.status} ${response.statusText}`));
-    
-    // response headers (verbose only)
-    if (this.verbose) {
-      const resHeaders = redact ? redactHeaders(response.headers) : response.headers;
-      console.log(chalk.gray('← Headers:'));
-      for (const [key, value] of Object.entries(resHeaders)) {
-        console.log(chalk.gray(`  ${key}: ${value}`));
-      }
-    }
-    
-    // response body
-    if (response.body && this.verbose) {
-      const resBody = redact ? redactBody(response.body) : response.body;
-      const bodyStr = typeof resBody === 'string' 
-        ? resBody 
-        : JSON.stringify(resBody, null, 2);
-      
-      console.log(chalk.gray('← Body:'));
-      console.log(chalk.gray(bodyStr));
-    }
-    
-    // duration
-    console.log(chalk.yellow(`\nDuration: ${duration}ms`));
-    console.log(); // final empty line
+  log(data: LogData, redact = true): void {
+    this.write(formatLog(data, { verbose: this.verbose, redact }) + '\n');
   }
 }
