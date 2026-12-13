@@ -1,25 +1,501 @@
-import { create } from 'zustand';
-import { LogData } from '../core/types.js';
+import path from 'node:path';
+import { createContext, useContext } from 'react';
+import { createStore, StoreApi, useStore } from 'zustand';
+import { Collection, LogData, SavedRequest } from '../core/types.js';
+import { CollectionStore, DEFAULT_DATA_DIR, newRequestId } from '../core/collections.js';
+import { executeRequest } from '../core/fetcher.js';
+import { exportToJson, loadHistory, saveHistory } from '../core/history.js';
+import { containsRedacted, redactLog } from '../core/redactor.js';
+import { loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
+import { parseHeaderLines } from '../core/headers.js';
 
-type FocusPane = 'left' | 'right';
+export type FocusPane = 'left' | 'right';
+export type InspectorView = 'request' | 'response' | 'headers';
+export type Mode = 'browse' | 'edit' | 'confirm' | 'help';
 
-interface AppState {
-  focusPane: FocusPane;
-  selectedRequest: LogData | null;
-  history: LogData[];
-  
-  // Actions
-  setFocus: (pane: FocusPane) => void;
-  selectRequest: (req: LogData) => void;
-  addToHistory: (req: LogData) => void;
+export const HISTORY_ID = '__history__';
+export const MAX_HISTORY = 200;
+
+export type TreeItem =
+  | { type: 'collection'; collection: Collection; expanded: boolean }
+  | { type: 'request'; collection: Collection; request: SavedRequest }
+  | { type: 'history-header'; count: number; expanded: boolean }
+  | { type: 'history'; index: number; entry: LogData };
+
+export interface EditorValues {
+  collection: string;
+  name: string;
+  method: string;
+  url: string;
+  headers: string;
+  body: string;
 }
 
-export const useAppStore = create<AppState>((set) => ({
-  focusPane: 'left',
-  selectedRequest: null,
-  history: [],
-  
-  setFocus: (pane) => set({ focusPane: pane }),
-  selectRequest: (req) => set({ selectedRequest: req, focusPane: 'right' }),
-  addToHistory: (req) => set((state) => ({ history: [req, ...state.history] })),
-}));
+export interface EditorState {
+  initial: EditorValues;
+  /** Request being edited; null creates a new one. */
+  target: { collectionId: string; requestId: string } | null;
+}
+
+export interface StatusMessage {
+  text: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+export interface AppState {
+  dataDir: string;
+  collections: Collection[];
+  history: LogData[];
+  vars: Variables;
+  /** Last exchange per saved request, keyed by `collectionId/requestId`. */
+  results: Record<string, LogData>;
+  expanded: Record<string, boolean>;
+  cursor: number;
+  focus: FocusPane;
+  view: InspectorView;
+  scroll: number;
+  mode: Mode;
+  editor: EditorState | null;
+  confirm: { message: string; onYes: () => Promise<void> } | null;
+  status: StatusMessage | null;
+  sending: boolean;
+  redact: boolean;
+
+  load: () => Promise<void>;
+  tree: () => TreeItem[];
+  selected: () => TreeItem | undefined;
+  moveCursor: (delta: number) => void;
+  setCursor: (index: number) => void;
+  activate: () => void;
+  collapse: () => void;
+  setFocus: (pane: FocusPane) => void;
+  toggleFocus: () => void;
+  cycleView: () => void;
+  setView: (view: InspectorView) => void;
+  scrollBy: (delta: number) => void;
+  toggleRedact: () => void;
+  toggleHelp: () => void;
+  setStatus: (text: string, tone?: StatusMessage['tone']) => void;
+  send: () => Promise<void>;
+  openEditor: () => void;
+  newRequest: () => void;
+  cancelEditor: () => void;
+  saveEditor: (values: EditorValues) => Promise<boolean>;
+  askDelete: () => void;
+  answerConfirm: (yes: boolean) => Promise<void>;
+}
+
+export interface StoreOptions {
+  dataDir?: string;
+  redact?: boolean;
+  fetch?: typeof fetch;
+  timeout?: number;
+}
+
+export const resultKey = (collectionId: string, requestId: string) => `${collectionId}/${requestId}`;
+
+function buildTree(state: Pick<AppState, 'collections' | 'history' | 'expanded'>): TreeItem[] {
+  const items: TreeItem[] = [];
+  for (const collection of state.collections) {
+    const expanded = state.expanded[collection.id] ?? true;
+    items.push({ type: 'collection', collection, expanded });
+    if (expanded) {
+      for (const request of collection.requests) items.push({ type: 'request', collection, request });
+    }
+  }
+  const historyExpanded = state.expanded[HISTORY_ID] ?? true;
+  items.push({ type: 'history-header', count: state.history.length, expanded: historyExpanded });
+  if (historyExpanded) {
+    state.history.forEach((entry, index) => items.push({ type: 'history', index, entry }));
+  }
+  return items;
+}
+
+function editorValuesFrom(
+  collection: string,
+  request?: Partial<Omit<SavedRequest, 'body'>> & { body?: unknown }
+): EditorValues {
+  const body =
+    request?.body === undefined
+      ? ''
+      : typeof request.body === 'string'
+        ? request.body
+        : JSON.stringify(request.body, null, 2);
+  return {
+    collection,
+    name: request?.name ?? '',
+    method: request?.method ?? 'GET',
+    url: request?.url ?? '',
+    headers: Object.entries(request?.headers ?? {})
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n'),
+    body,
+  };
+}
+
+export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
+  const dataDir = options.dataDir ?? DEFAULT_DATA_DIR;
+  const collectionsStore = new CollectionStore(dataDir);
+  const historyFile = path.join(dataDir, 'history.json');
+
+  return createStore<AppState>()((set, get) => {
+    const fail = (err: unknown) => get().setStatus((err as Error).message ?? String(err), 'error');
+
+    const persistCollection = async (collection: Collection) => {
+      await collectionsStore.save(collection);
+      set((s) => ({
+        collections: s.collections.some((c) => c.id === collection.id)
+          ? s.collections.map((c) => (c.id === collection.id ? collection : c))
+          : [...s.collections, collection],
+      }));
+    };
+
+    const recordHistory = async (log: LogData) => {
+      const entry = get().redact ? redactLog(log) : log;
+      set((s) => ({ history: [entry, ...s.history].slice(0, MAX_HISTORY) }));
+      try {
+        await exportToJson(entry, historyFile, MAX_HISTORY);
+      } catch (err) {
+        fail(err);
+      }
+    };
+
+    const focusItem = (predicate: (item: TreeItem) => boolean) => {
+      const index = get().tree().findIndex(predicate);
+      if (index >= 0) set({ cursor: index, scroll: 0 });
+    };
+
+    return {
+      dataDir,
+      collections: [],
+      history: [],
+      vars: {},
+      results: {},
+      expanded: {},
+      cursor: 0,
+      focus: 'left',
+      view: 'request',
+      scroll: 0,
+      mode: 'browse',
+      editor: null,
+      confirm: null,
+      status: null,
+      sending: false,
+      redact: options.redact ?? true,
+
+      load: async () => {
+        const [collections, stored, vars] = await Promise.all([
+          collectionsStore.list(),
+          loadHistory(historyFile),
+          loadEnvironment(dataDir),
+        ]);
+        set({ collections, history: [...stored].reverse(), vars, cursor: 0 });
+      },
+
+      tree: () => buildTree(get()),
+      selected: () => get().tree()[get().cursor],
+
+      moveCursor: (delta) => {
+        const length = get().tree().length;
+        const cursor = Math.max(0, Math.min(length - 1, get().cursor + delta));
+        if (cursor !== get().cursor) set({ cursor, scroll: 0 });
+      },
+      setCursor: (index) => {
+        const length = get().tree().length;
+        set({ cursor: Math.max(0, Math.min(length - 1, index)), scroll: 0 });
+      },
+
+      activate: () => {
+        const item = get().selected();
+        if (!item) return;
+        if (item.type === 'collection' || item.type === 'history-header') {
+          const id = item.type === 'collection' ? item.collection.id : HISTORY_ID;
+          set((s) => ({ expanded: { ...s.expanded, [id]: !item.expanded } }));
+        } else {
+          set({ focus: 'right' });
+        }
+      },
+
+      collapse: () => {
+        const { tree, cursor } = get();
+        const items = tree();
+        const item = items[cursor];
+        if (!item) return;
+        if ((item.type === 'collection' || item.type === 'history-header') && item.expanded) {
+          get().activate();
+          return;
+        }
+        // Jump to the parent header.
+        for (let i = cursor - 1; i >= 0; i--) {
+          const t = items[i].type;
+          if ((item.type === 'request' && t === 'collection') || (item.type === 'history' && t === 'history-header')) {
+            set({ cursor: i, scroll: 0 });
+            return;
+          }
+        }
+      },
+
+      setFocus: (pane) => set({ focus: pane }),
+      toggleFocus: () => set((s) => ({ focus: s.focus === 'left' ? 'right' : 'left' })),
+      cycleView: () =>
+        set((s) => ({
+          view: s.view === 'request' ? 'response' : s.view === 'response' ? 'headers' : 'request',
+          scroll: 0,
+        })),
+      setView: (view) => set({ view, scroll: 0 }),
+      scrollBy: (delta) => set((s) => ({ scroll: Math.max(0, s.scroll + delta) })),
+      toggleRedact: () => {
+        const redact = !get().redact;
+        set({ redact });
+        get().setStatus(redact ? 'Secrets are masked' : 'Secrets are visible', 'info');
+      },
+      toggleHelp: () => set((s) => ({ mode: s.mode === 'help' ? 'browse' : 'help' })),
+      setStatus: (text, tone = 'info') => set({ status: { text, tone } }),
+
+      send: async () => {
+        const item = get().selected();
+        if (!item || get().sending) return;
+
+        let method: string;
+        let url: string;
+        let headers: Record<string, string>;
+        let body: string | undefined;
+        let key: string | undefined;
+
+        if (item.type === 'request') {
+          const resolved = resolveRequest(item.request, get().vars);
+          ({ method, url, headers, body } = resolved);
+          key = resultKey(item.collection.id, item.request.id);
+        } else if (item.type === 'history') {
+          const req = item.entry.request;
+          if (containsRedacted(req.url) || containsRedacted(req.headers) || containsRedacted(req.body)) {
+            get().setStatus('This entry has masked secrets. Save it to a collection (F4) and fill them in first.', 'error');
+            return;
+          }
+          method = req.method;
+          url = req.url;
+          headers = { ...req.headers };
+          body = req.body === undefined ? undefined : typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+        } else {
+          get().setStatus('Select a request to send', 'info');
+          return;
+        }
+
+        if (!url.trim()) {
+          get().setStatus('This request has no URL. Press F4 to edit it.', 'error');
+          return;
+        }
+        if (!/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) url = `http://${url}`;
+        const sendBody = method === 'GET' || method === 'HEAD' ? undefined : body || undefined;
+
+        set({ sending: true, status: { text: `Sending ${method} ${url}…`, tone: 'info' } });
+        const { data, error } = await executeRequest(url, {
+          method,
+          headers,
+          body: sendBody,
+          fetch: options.fetch,
+          timeout: options.timeout ?? 30000,
+        });
+        set((s) => ({
+          sending: false,
+          results: key ? { ...s.results, [key]: data } : s.results,
+          view: 'response',
+          scroll: 0,
+        }));
+        await recordHistory(data);
+
+        if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
+        if (error) get().setStatus(error.message, 'error');
+        else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
+      },
+
+      openEditor: () => {
+        const item = get().selected();
+        if (!item) return;
+        if (item.type === 'request') {
+          set({
+            mode: 'edit',
+            editor: {
+              initial: editorValuesFrom(item.collection.name, item.request),
+              target: { collectionId: item.collection.id, requestId: item.request.id },
+            },
+          });
+        } else if (item.type === 'history') {
+          const { request } = item.entry;
+          let name = request.url;
+          try {
+            name = new URL(request.url).pathname || request.url;
+          } catch {
+            /* keep url */
+          }
+          set({
+            mode: 'edit',
+            editor: {
+              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', { ...request, name: `${request.method} ${name}` }),
+              target: null,
+            },
+          });
+        } else {
+          get().newRequest();
+        }
+      },
+
+      newRequest: () => {
+        const item = get().selected();
+        const collectionName =
+          item?.type === 'collection' || item?.type === 'request'
+            ? item.collection.name
+            : (get().collections[0]?.name ?? 'Default');
+        set({
+          mode: 'edit',
+          editor: { initial: editorValuesFrom(collectionName, { name: 'New request', method: 'GET' }), target: null },
+        });
+      },
+
+      cancelEditor: () => set({ mode: 'browse', editor: null }),
+
+      saveEditor: async (values) => {
+        const editor = get().editor;
+        if (!editor) return false;
+
+        const name = values.name.trim() || 'Untitled';
+        const method = values.method.trim().toUpperCase() || 'GET';
+        if (!/^[A-Z]+$/.test(method)) {
+          get().setStatus(`Invalid method "${values.method}"`, 'error');
+          return false;
+        }
+        let headers: Record<string, string>;
+        try {
+          headers = parseHeaderLines(values.headers.split('\n'));
+        } catch (err) {
+          fail(err);
+          return false;
+        }
+        const collectionName = values.collection.trim() || 'Default';
+
+        try {
+          let target = get().collections.find((c) => c.name === collectionName);
+          if (!target) {
+            target = await collectionsStore.create(collectionName);
+          }
+
+          const requestId = editor.target?.requestId ?? newRequestId();
+          const request: SavedRequest = {
+            id: requestId,
+            name,
+            method,
+            url: values.url.trim(),
+            headers,
+            ...(values.body.trim() ? { body: values.body } : {}),
+          };
+
+          // Moving between collections: remove from the old one first.
+          if (editor.target && editor.target.collectionId !== target.id) {
+            const old = get().collections.find((c) => c.id === editor.target!.collectionId);
+            if (old) {
+              await persistCollection({ ...old, requests: old.requests.filter((r) => r.id !== requestId) });
+            }
+          }
+
+          const fresh = get().collections.find((c) => c.id === target!.id) ?? target;
+          const exists = fresh.requests.some((r) => r.id === requestId);
+          await persistCollection({
+            ...fresh,
+            requests: exists
+              ? fresh.requests.map((r) => (r.id === requestId ? request : r))
+              : [...fresh.requests, request],
+          });
+
+          set((s) => ({ mode: 'browse', editor: null, expanded: { ...s.expanded, [target!.id]: true } }));
+          focusItem((t) => t.type === 'request' && t.request.id === requestId && t.collection.id === target!.id);
+          get().setStatus(`Saved "${name}" to ${collectionName}`, 'success');
+          return true;
+        } catch (err) {
+          fail(err);
+          return false;
+        }
+      },
+
+      askDelete: () => {
+        const item = get().selected();
+        if (!item) return;
+        const finish = (text: string) => {
+          get().setCursor(get().cursor);
+          get().setStatus(text, 'success');
+        };
+
+        if (item.type === 'request') {
+          set({
+            mode: 'confirm',
+            confirm: {
+              message: `Delete request "${item.request.name}"?`,
+              onYes: async () => {
+                const current = get().collections.find((c) => c.id === item.collection.id);
+                if (!current) return;
+                await persistCollection({ ...current, requests: current.requests.filter((r) => r.id !== item.request.id) });
+                finish(`Deleted "${item.request.name}"`);
+              },
+            },
+          });
+        } else if (item.type === 'collection') {
+          set({
+            mode: 'confirm',
+            confirm: {
+              message: `Delete collection "${item.collection.name}" and its ${item.collection.requests.length} request(s)?`,
+              onYes: async () => {
+                await collectionsStore.remove(item.collection.id);
+                set((s) => ({ collections: s.collections.filter((c) => c.id !== item.collection.id) }));
+                finish(`Deleted collection "${item.collection.name}"`);
+              },
+            },
+          });
+        } else if (item.type === 'history') {
+          const history = get().history.filter((_, i) => i !== item.index);
+          set({ history });
+          finish('Removed history entry');
+          void saveHistory([...history].reverse(), historyFile).catch(fail);
+        } else if (item.type === 'history-header' && item.count > 0) {
+          set({
+            mode: 'confirm',
+            confirm: {
+              message: `Clear all ${item.count} history entries?`,
+              onYes: async () => {
+                set({ history: [] });
+                await saveHistory([], historyFile);
+                finish('History cleared');
+              },
+            },
+          });
+        }
+      },
+
+      answerConfirm: async (yes) => {
+        const confirm = get().confirm;
+        set({ mode: 'browse', confirm: null });
+        if (yes && confirm) {
+          try {
+            await confirm.onYes();
+          } catch (err) {
+            fail(err);
+          }
+        }
+      },
+    };
+  });
+}
+
+export const StoreContext = createContext<StoreApi<AppState> | null>(null);
+
+/** Reads from the store provided by <App>. */
+export function useAppStore<T>(selector: (state: AppState) => T): T {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('useAppStore must be used inside <App>');
+  return useStore(store, selector);
+}
+
+/** Direct access to the store's actions (stable across renders). */
+export function useAppActions(): AppState {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('useAppActions must be used inside <App>');
+  return store.getState();
+}

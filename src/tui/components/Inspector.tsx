@@ -1,14 +1,158 @@
 import React from 'react';
 import { Box, Text } from 'ink';
+import { useAppStore, resultKey, InspectorView, AppState } from '../../store/useAppStore.js';
+import { LogData } from '../../core/types.js';
+import { redactBody, redactHeaders, redactLog, redactUrl } from '../../core/redactor.js';
+import { formatBody } from '../../core/body.js';
+import { methodColor, statusColor, truncate } from '../theme.js';
 
-interface InspectorProps {
-  isActive: boolean;
+export interface Line {
+  text: string;
+  color?: string;
+  bold?: boolean;
+  dim?: boolean;
 }
 
-export const Inspector: React.FC<InspectorProps> = ({ isActive }) => {
+interface Shown {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: unknown;
+  log?: LogData;
+}
+
+function bodyLines(body: unknown): Line[] {
+  const text = formatBody(body);
+  if (!text) return [{ text: '(empty)', dim: true }];
+  return text.split('\n').map((t) => ({ text: t }));
+}
+
+function headerLines(headers: Record<string, string>): Line[] {
+  const entries = Object.entries(headers);
+  if (!entries.length) return [{ text: '(none)', dim: true }];
+  return entries.map(([k, v]) => ({ text: `${k}: ${v}` }));
+}
+
+/** Builds the lines the inspector shows for the selected item and tab. */
+export function inspectorLines(state: AppState, view: InspectorView): { title?: Shown; lines: Line[] } {
+  const item = state.selected();
+  if (!item) return { lines: [{ text: 'Nothing selected.', dim: true }] };
+
+  if (item.type === 'collection') {
+    return {
+      lines: [
+        { text: item.collection.name, bold: true },
+        { text: `${item.collection.requests.length} request(s) · ${state.dataDir}/collections/${item.collection.id}.json`, dim: true },
+        { text: '' },
+        { text: 'Enter collapses/expands · F7 adds a request · F8 deletes the collection', dim: true },
+      ],
+    };
+  }
+  if (item.type === 'history-header') {
+    return {
+      lines: [
+        { text: `History (${item.count})`, bold: true },
+        { text: `Every request sent from the TUI is kept in ${state.dataDir}/history.json.`, dim: true },
+        { text: 'F8 clears it.', dim: true },
+      ],
+    };
+  }
+
+  let shown: Shown;
+  if (item.type === 'request') {
+    const { request } = item;
+    shown = {
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: request.body,
+      log: state.results[resultKey(item.collection.id, request.id)],
+    };
+  } else {
+    const { request } = item.entry;
+    shown = { method: request.method, url: request.url, headers: request.headers, body: request.body, log: item.entry };
+  }
+
+  if (state.redact) {
+    shown = {
+      ...shown,
+      url: redactUrl(shown.url),
+      headers: redactHeaders(shown.headers),
+      body: redactBody(shown.body),
+      log: shown.log ? redactLog(shown.log) : undefined,
+    };
+  }
+
+  const lines: Line[] = [];
+  const log = shown.log;
+
+  if (view === 'request') {
+    lines.push({ text: 'Headers', bold: true, color: 'cyan' }, ...headerLines(shown.headers), { text: '' });
+    lines.push({ text: 'Body', bold: true, color: 'cyan' }, ...bodyLines(shown.body));
+  } else if (!log) {
+    lines.push({ text: 'Not sent yet. Press F2 to send.', dim: true });
+  } else if (view === 'response') {
+    if (log.error) {
+      lines.push({ text: `✖ ${log.error}`, color: 'red', bold: true });
+    } else {
+      lines.push({ text: `${log.response.status} ${log.response.statusText}`, color: statusColor(log.response.status), bold: true });
+    }
+    lines.push({ text: `${log.duration}ms · ${new Date(log.timestamp).toLocaleString()}`, dim: true }, { text: '' });
+    if (!log.error) lines.push(...bodyLines(log.response.body));
+  } else {
+    lines.push({ text: 'Response headers', bold: true, color: 'cyan' }, ...headerLines(log.response.headers));
+    if (log.request.headers && Object.keys(log.request.headers).length) {
+      lines.push({ text: '' }, { text: 'Sent headers', bold: true, color: 'cyan' }, ...headerLines(log.request.headers));
+    }
+  }
+
+  return { title: shown, lines };
+}
+
+const TABS: { id: InspectorView; label: string }[] = [
+  { id: 'request', label: 'Request' },
+  { id: 'response', label: 'Response' },
+  { id: 'headers', label: 'Headers' },
+];
+
+export const Inspector: React.FC<{ width: number; height: number }> = ({ width, height }) => {
+  const state = useAppStore((s) => s);
+  const { view, scroll } = state;
+  const { title, lines } = inspectorLines(state, view);
+
+  const headerRows = title ? 3 : 0;
+  const bodyHeight = Math.max(1, height - headerRows);
+  const maxScroll = Math.max(0, lines.length - bodyHeight);
+  const offset = Math.min(scroll, maxScroll);
+  const visible = lines.slice(offset, offset + bodyHeight);
+  const more = lines.length > bodyHeight;
+
   return (
-    <Box flexDirection="column">
-      <Text dimColor={!isActive}>Select a request from the left pane...</Text>
+    <Box flexDirection="column" width={width} height={height} overflow="hidden">
+      {title && (
+        <>
+          <Text wrap="truncate-end">
+            <Text bold color={methodColor(title.method)}>
+              {title.method}
+            </Text>{' '}
+            {truncate(title.url || '(no URL)', width - title.method.length - 1)}
+          </Text>
+          <Text wrap="truncate-end">
+            {TABS.map((tab) => (
+              <Text key={tab.id} inverse={tab.id === view} color={tab.id === view ? 'cyan' : 'gray'}>
+                {` ${tab.label} `}
+              </Text>
+            ))}
+            {more && <Text dimColor>{`  ${offset + 1}-${offset + visible.length}/${lines.length}`}</Text>}
+          </Text>
+          <Text dimColor>{'─'.repeat(Math.max(0, width))}</Text>
+        </>
+      )}
+      {visible.map((line, i) => (
+        <Text key={offset + i} color={line.color} bold={line.bold} dimColor={line.dim} wrap="truncate-end">
+          {line.text || ' '}
+        </Text>
+      ))}
     </Box>
   );
 };

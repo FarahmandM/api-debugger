@@ -1,17 +1,95 @@
 import React from 'react';
 import { Box, Text } from 'ink';
+import { useAppStore, TreeItem } from '../../store/useAppStore.js';
+import { methodColor, statusColor, truncate } from '../theme.js';
 
 interface CollectionTreeProps {
-  isActive: boolean;
+  width: number;
+  height: number;
+  active: boolean;
 }
 
-export const CollectionTree: React.FC<CollectionTreeProps> = ({ isActive }) => {
+function timeOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
+}
+
+const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: boolean }> = ({
+  item,
+  width,
+  selected,
+  active,
+}) => {
+  const highlight = selected ? { inverse: active, underline: !active } : {};
+
+  if (item.type === 'collection' || item.type === 'history-header') {
+    const arrow = item.expanded ? '▾' : '▸';
+    const label =
+      item.type === 'collection'
+        ? `${arrow} ${item.collection.name} (${item.collection.requests.length})`
+        : `${arrow} History (${item.count})`;
+    return (
+      <Text bold color={item.type === 'collection' ? 'cyanBright' : 'gray'} {...highlight} wrap="truncate-end">
+        {truncate(label, width).padEnd(width)}
+      </Text>
+    );
+  }
+
+  if (item.type === 'request') {
+    const method = item.request.method.padEnd(7);
+    return (
+      <Text {...highlight} wrap="truncate-end">
+        {'  '}
+        <Text color={methodColor(item.request.method)}>{method}</Text>
+        {truncate(item.request.name, width - 9).padEnd(Math.max(0, width - 9))}
+      </Text>
+    );
+  }
+
+  const { entry } = item;
+  const status = entry.error ? 'ERR' : String(entry.response.status);
+  const time = timeOf(entry.timestamp);
+  let target = entry.request.url;
+  try {
+    const u = new URL(entry.request.url);
+    target = u.pathname + u.search;
+  } catch {
+    /* show the raw url */
+  }
+  const rest = width - 2 - 4 - 7 - (time.length + 1);
   return (
-    <Box flexDirection="column">
-      <Text dimColor={!isActive}>▸ auth/</Text>
-      <Text dimColor={!isActive}>  ● login</Text>
-      <Text dimColor={!isActive}>▸ users/</Text>
-      <Text dimColor={!isActive}>  ○ list users</Text>
+    <Text {...highlight} wrap="truncate-end">
+      {'  '}
+      <Text color={statusColor(entry.error ? 0 : entry.response.status)}>{status.padEnd(4)}</Text>
+      <Text color={methodColor(entry.request.method)}>{entry.request.method.padEnd(7)}</Text>
+      {truncate(target, rest).padEnd(Math.max(0, rest))}
+      <Text dimColor> {time}</Text>
+    </Text>
+  );
+};
+
+export const CollectionTree: React.FC<CollectionTreeProps> = ({ width, height, active }) => {
+  const collections = useAppStore((s) => s.collections);
+  const history = useAppStore((s) => s.history);
+  const expanded = useAppStore((s) => s.expanded);
+  const cursor = useAppStore((s) => s.cursor);
+  const tree = useAppStore((s) => s.tree);
+  // Recompute when the inputs change.
+  const items = React.useMemo(() => tree(), [tree, collections, history, expanded]);
+
+  const visible = Math.max(1, height);
+  const start = Math.max(0, Math.min(cursor - Math.floor(visible / 2), items.length - visible));
+
+  return (
+    <Box flexDirection="column" width={width} height={height} overflow="hidden">
+      {collections.length === 0 && history.length === 0 && (
+        <Text dimColor wrap="truncate-end">
+          {truncate(' No collections yet. F7 creates a request.', width)}
+        </Text>
+      )}
+      {items.slice(start, start + visible).map((item, i) => (
+        <Row key={start + i} item={item} width={width} selected={start + i === cursor} active={active} />
+      ))}
     </Box>
   );
 };

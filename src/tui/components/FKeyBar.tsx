@@ -1,19 +1,46 @@
-// src/tui/components/FKeyBar.tsx
 import React from 'react';
 import { Box, Text } from 'ink';
+import type { Mode } from '../../store/useAppStore.js';
 
-export const FKeyBar: React.FC = () => {
+const BROWSE: [string, string][] = [
+  ['1', 'Help'],
+  ['2', 'Send'],
+  ['3', 'View'],
+  ['4', 'Edit'],
+  ['7', 'New'],
+  ['8', 'Del'],
+  ['9', 'Redact'],
+  ['10', 'Quit'],
+];
+
+const EDIT: [string, string][] = [
+  ['2', 'Save'],
+  ['Esc', 'Cancel'],
+  ['Tab', 'Next field'],
+  ['Enter', 'New line (headers/body)'],
+];
+
+const CONFIRM: [string, string][] = [
+  ['Y', 'Yes'],
+  ['N', 'No'],
+];
+
+/** Bottom key bar in the style of Norton/Midnight Commander. */
+export const FKeyBar: React.FC<{ width: number; mode: Mode }> = ({ width, mode }) => {
+  const keys = mode === 'edit' ? EDIT : mode === 'confirm' ? CONFIRM : mode === 'help' ? [['Any', 'Close help'] as [string, string]] : BROWSE;
+  const slot = Math.max(6, Math.floor(width / keys.length));
   return (
-    <Box borderStyle="single" borderColor="gray">
-      <Text>
-        <Text bold color="cyan">1</Text><Text>Help </Text>
-        <Text bold color="cyan">2</Text><Text>Send </Text>
-        <Text bold color="cyan">3</Text><Text>View </Text>
-        <Text bold color="cyan">4</Text><Text>Edit </Text>
-        <Text bold color="cyan">7</Text><Text>New </Text>
-        <Text bold color="cyan">8</Text><Text>Del </Text>
-        <Text bold color="cyan">9</Text><Text>Menu </Text>
-        <Text bold color="cyan">10</Text><Text>Quit</Text>
+    <Box width={width}>
+      <Text wrap="truncate-end">
+        {keys.map(([key, label]) => (
+          <Text key={key}>
+            <Text bold>{key}</Text>
+            <Text backgroundColor="cyan" color="black">
+              {label.padEnd(Math.max(label.length, slot - key.length - 1))}
+            </Text>
+            <Text> </Text>
+          </Text>
+        ))}
       </Text>
     </Box>
   );

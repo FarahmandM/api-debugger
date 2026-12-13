@@ -1,14 +1,156 @@
-import React from 'react';
-import { Box } from 'ink';
+import React, { useContext } from 'react';
+import { Box, Text, useApp } from 'ink';
+import type { StoreApi } from 'zustand';
+import { AppState, StoreContext, useAppStore } from '../store/useAppStore.js';
+import { useKeys } from './hooks/useKeys.js';
+import { useTerminalSize } from './hooks/useTerminalSize.js';
+import { Key } from './keys.js';
+import { CollectionTree } from './components/CollectionTree.js';
+import { Inspector } from './components/Inspector.js';
+import { Editor } from './components/Editor.js';
+import { Help } from './components/Help.js';
+import { FKeyBar } from './components/FKeyBar.js';
+import { StatusBar } from './components/StatusBar.js';
 
 interface AppProps {
-  children: React.ReactNode;
+  store: StoreApi<AppState>;
 }
 
-export const App: React.FC<AppProps> = ({ children }) => {
+export const App: React.FC<AppProps> = ({ store }) => (
+  <StoreContext.Provider value={store}>
+    <Screen />
+  </StoreContext.Provider>
+);
+
+/** Digits 1–9 and 0 act as F1–F10, like Midnight Commander, for terminals that eat F-keys. */
+const DIGIT_KEYS: Record<string, string> = {
+  '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
+};
+const LETTER_KEYS: Record<string, string> = {
+  '?': 'f1', s: 'f2', v: 'f3', e: 'f4', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+};
+
+const Screen: React.FC = () => {
+  const { exit } = useApp();
+  const { columns, rows } = useTerminalSize();
+  const mode = useAppStore((s) => s.mode);
+  const focus = useAppStore((s) => s.focus);
+  const dataDir = useAppStore((s) => s.dataDir);
+  const redact = useAppStore((s) => s.redact);
+  const store = useContext(StoreContext)!;
+
+  // Title, status line and key bar take one row each.
+  const mainHeight = Math.max(6, rows - 3);
+  // Two borders plus the pane title.
+  const paneBody = mainHeight - 3;
+  const leftWidth = Math.max(24, Math.min(48, Math.floor(columns * 0.32)));
+  const rightWidth = columns - leftWidth;
+
+  useKeys((key: Key) => {
+    const actions = store.getState();
+    if (actions.mode === 'edit') return; // the editor handles its own keys
+    if (actions.mode === 'help') return actions.toggleHelp(); // any key closes help
+    if (actions.mode === 'confirm') {
+      const ch = key.name === 'text' ? key.input.toLowerCase() : '';
+      if (ch === 'y' || key.name === 'return') void actions.answerConfirm(true);
+      else if (ch === 'n' || key.name === 'escape' || key.name === 'f10') void actions.answerConfirm(false);
+      return;
+    }
+
+    let name: string = key.name;
+    if (key.name === 'text' && !key.ctrl) name = DIGIT_KEYS[key.input] ?? LETTER_KEYS[key.input] ?? 'text';
+
+    switch (name) {
+      case 'f1':
+        return actions.toggleHelp();
+      case 'f2':
+        return void actions.send();
+      case 'f3':
+        return actions.cycleView();
+      case 'f4':
+        return actions.openEditor();
+      case 'f7':
+        return actions.newRequest();
+      case 'f8':
+      case 'delete':
+        return actions.askDelete();
+      case 'f9':
+        return actions.toggleRedact();
+      case 'f10':
+        return exit();
+      case 'tab':
+      case 'shift-tab':
+        return actions.toggleFocus();
+    }
+
+    if (actions.focus === 'left') {
+      if (name === 'up' || (key.name === 'text' && key.input === 'k')) actions.moveCursor(-1);
+      else if (name === 'down' || (key.name === 'text' && key.input === 'j')) actions.moveCursor(1);
+      else if (name === 'pageup') actions.moveCursor(-paneBody);
+      else if (name === 'pagedown') actions.moveCursor(paneBody);
+      else if (name === 'home') actions.setCursor(0);
+      else if (name === 'end') actions.setCursor(Number.MAX_SAFE_INTEGER);
+      else if (name === 'return' || name === 'right') actions.activate();
+      else if (name === 'left') actions.collapse();
+    } else {
+      if (name === 'up' || (key.name === 'text' && key.input === 'k')) actions.scrollBy(-1);
+      else if (name === 'down' || (key.name === 'text' && key.input === 'j')) actions.scrollBy(1);
+      else if (name === 'pageup') actions.scrollBy(-paneBody);
+      else if (name === 'pagedown') actions.scrollBy(paneBody);
+      else if (name === 'home') actions.scrollBy(-Number.MAX_SAFE_INTEGER);
+      else if (name === 'left' || name === 'escape') actions.setFocus('left');
+      else if (name === 'right' || name === 'return') actions.cycleView();
+    }
+  });
+
   return (
-    <Box width="100%" height="100%" flexDirection="column">
-      {children}
+    <Box flexDirection="column" width={columns} height={rows}>
+      <Box width={columns}>
+        <Text backgroundColor="blue" color="whiteBright" bold wrap="truncate-end">
+          {` API Debugger  │  ${dataDir}  │  secrets ${redact ? 'masked' : 'VISIBLE'}`.padEnd(columns)}
+        </Text>
+      </Box>
+
+      <Box height={mainHeight} width={columns}>
+        {mode === 'edit' ? (
+          <Editor width={columns} height={mainHeight} />
+        ) : mode === 'help' ? (
+          <Help width={columns} height={mainHeight} />
+        ) : (
+          <>
+            <Pane title="Collections" width={leftWidth} height={mainHeight} active={focus === 'left'}>
+              <CollectionTree width={leftWidth - 2} height={paneBody} active={focus === 'left'} />
+            </Pane>
+            <Pane title="Inspector" width={rightWidth} height={mainHeight} active={focus === 'right'}>
+              <Inspector width={rightWidth - 2} height={paneBody} />
+            </Pane>
+          </>
+        )}
+      </Box>
+
+      <StatusBar width={columns} />
+      <FKeyBar width={columns} mode={mode} />
     </Box>
   );
 };
+
+const Pane: React.FC<{ title: string; width: number; height: number; active: boolean; children: React.ReactNode }> = ({
+  title,
+  width,
+  height,
+  active,
+  children,
+}) => (
+  <Box
+    flexDirection="column"
+    width={width}
+    height={height}
+    borderStyle={active ? 'double' : 'single'}
+    borderColor={active ? 'cyan' : 'gray'}
+  >
+    <Text bold color={active ? 'cyan' : 'gray'}>
+      {` ${title} `}
+    </Text>
+    {children}
+  </Box>
+);
