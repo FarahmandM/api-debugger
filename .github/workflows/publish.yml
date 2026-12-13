@@ -3,9 +3,13 @@ name: Publish to npm
 on:
   release:
     types: [published]
+  # Manual retry from the Actions tab (publishes the version in package.json
+  # on the chosen branch).
+  workflow_dispatch:
 
-# npm trusted publishing (OIDC): no NPM_TOKEN secret is needed. The package
-# must list this repository and workflow as a trusted publisher on npmjs.com.
+# npm trusted publishing (OIDC): no npm token is stored on GitHub. On
+# npmjs.com the package must list this repository and `publish.yml` as a
+# trusted publisher.
 permissions:
   contents: read
   id-token: write
@@ -13,19 +17,27 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      # No `registry-url` here: it would write an .npmrc with a placeholder
+      # token that npm falls back to when the trusted-publishing exchange
+      # fails, hiding the real error behind a 404.
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           cache: npm
 
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install -g npm@latest
 
+      - run: npm --version
+
       - name: Check that the release tag matches package.json
+        if: github.event_name == 'release'
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           VERSION="$(node -p "require('./package.json').version")"
