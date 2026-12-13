@@ -2,7 +2,7 @@
   "name": "api-debugger",
   "version": "2.0.0",
   "type": "module",
-  "description": "API debugging with TypeScript, pretty output, and redaction",
+  "description": "Debug HTTP APIs from the terminal: a Norton Commander-style TUI, a curl-like CLI and Express/Fastify/Axios middleware, with automatic secret redaction",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -10,24 +10,29 @@
   },
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./middleware/express": {
-      "import": "./dist/middleware/express.js",
-      "types": "./dist/middleware/express.d.ts"
+      "types": "./dist/middleware/express.d.ts",
+      "import": "./dist/middleware/express.js"
     },
     "./middleware/fastify": {
-      "import": "./dist/middleware/fastify.js",
-      "types": "./dist/middleware/fastify.d.ts"
+      "types": "./dist/middleware/fastify.d.ts",
+      "import": "./dist/middleware/fastify.js"
+    },
+    "./middleware/axios": {
+      "types": "./dist/middleware/axios.d.ts",
+      "import": "./dist/middleware/axios.js"
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "dev": "tsc --watch",
+    "start": "node bin/api-debugger.js",
+    "test": "npm run build && node --test \"test/*.test.js\"",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run build",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "chalk": "^5.3.0",
@@ -39,16 +44,17 @@
   "devDependencies": {
     "@types/express": "^4.17.17",
     "@types/node": "^20.0.0",
-    "@types/react": "^19.3.0",
+    "@types/react": "^18.3.32",
     "axios": "^1.0.0",
+    "express": "^4.22.3",
     "fastify": "^5.12.1",
-    "fastify-plugin": "^5.0.0",
+    "ink-testing-library": "^4.0.0",
     "typescript": "^5.0.0"
   },
   "peerDependencies": {
     "axios": "^1.0.0",
-    "express": "^4.18.0",
-    "fastify": "^5.12.1"
+    "express": ">=4.18.0",
+    "fastify": ">=4.0.0"
   },
   "peerDependenciesMeta": {
     "axios": {
@@ -62,7 +68,7 @@
     }
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.3.0"
   },
   "files": [
     "dist",
@@ -80,7 +86,12 @@
     "typescript",
     "middleware",
     "express",
-    "fastify"
+    "fastify",
+    "axios",
+    "tui",
+    "cli",
+    "rest",
+    "curl"
   ],
   "repository": {
     "type": "git",
