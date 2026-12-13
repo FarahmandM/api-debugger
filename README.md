@@ -229,6 +229,15 @@ npm test           # build, then run the node:test suite
 npm start          # launch the TUI from the build
 ```
 
+### Releasing
+
+Publishing is automated by [`.github/workflows/publish.yml`](.github/workflows/publish.yml). To release:
+
+1. Bump the version: `npm version patch` (or `minor` / `major`), then push the commit and tag with `git push --follow-tags`.
+2. On GitHub, create a release from that tag (e.g. `v2.0.1`). The tag must match the version in `package.json`.
+
+The workflow then tests the package and publishes it to npm with provenance. Pre-releases are published under the `next` dist-tag. It needs an `NPM_TOKEN` repository secret (Settings → Secrets and variables → Actions) holding an npm automation or granular access token with publish rights to `api-debugger`.
+
 ## License
 
 MIT © Farahmand Moslemi

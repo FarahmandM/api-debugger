@@ -93,7 +93,8 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
 
   if (!editor) return null;
 
-  const labelWidth = 12;
+  // Cursor marker, space, longest label, then a gap before the value.
+  const labelWidth = 2 + Math.max(...FIELDS.map((f) => f.label.length)) + 2;
   const inner = width - 4;
   const valueWidth = Math.max(10, inner - labelWidth);
   // Fixed rows: border (2), title + blank (2), single-line fields, and per

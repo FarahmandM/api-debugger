@@ -157,6 +157,7 @@ test('TUI creates a request with the editor and saves it to disk', async () => {
     assert.match(ui.lastFrame(), /No collections yet/);
     await press('f7');
     assert.match(ui.lastFrame(), /New request/);
+    assert.match(ui.lastFrame(), /› Collection +Default/, 'label and value are separated');
 
     // Collection field: replace "Default" with "Demo".
     await press('\x15', 'Demo', 'tab');
