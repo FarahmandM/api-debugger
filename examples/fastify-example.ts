@@ -1,5 +1,5 @@
 import fastify from 'fastify';
-import fastifyDebugger from 'api-debugger/middleware/fastify';
+import { fastifyDebugger } from 'api-debugger/middleware/fastify';
 
 const app = fastify();
 
@@ -25,6 +25,6 @@ app.post('/login', async (request, reply) => {
   }
 });
 
-app.listen({ port: 3000 }, () => {
+app.listen({ port: 3000 }).then(() => {
   console.log('Server running on port 3000');
 });

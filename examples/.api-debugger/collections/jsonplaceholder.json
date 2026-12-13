@@ -1,0 +1,32 @@
+{
+  "name": "JSONPlaceholder",
+  "requests": [
+    {
+      "id": "list-posts",
+      "name": "List posts",
+      "method": "GET",
+      "url": "{{base}}/posts?_limit=5",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    {
+      "id": "get-post",
+      "name": "Get post 1",
+      "method": "GET",
+      "url": "{{base}}/posts/1",
+      "headers": {}
+    },
+    {
+      "id": "create-post",
+      "name": "Create post",
+      "method": "POST",
+      "url": "{{base}}/posts",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer {{$env.API_TOKEN}}"
+      },
+      "body": "{\n  \"title\": \"Hello\",\n  \"body\": \"From api-debugger\",\n  \"userId\": 1\n}"
+    }
+  ]
+}

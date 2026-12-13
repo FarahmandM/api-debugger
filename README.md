@@ -1,106 +1,233 @@
 # API Debugger
 
-> 🚀 The Midnight Commander of API debugging. A Norton Commander-style TUI and CLI for inspecting HTTP requests, with automatic secret redaction.
+> The Midnight Commander of API debugging: a Norton Commander-style TUI, a curl-like CLI and drop-in Express/Fastify/Axios middleware, with automatic secret redaction.
 
 [![npm version](https://badge.fury.io/js/api-debugger.svg)](https://badge.fury.io/js/api-debugger)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue.svg)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-blue.svg)](https://www.typescriptlang.org/)
+
+```
+ API Debugger  │  .api-debugger  │  secrets masked
+╔ Collections ══════════════╗┌ Inspector ─────────────────────────────────────┐
+║▾ JSONPlaceholder (3)      ║│POST {{base}}/posts                             │
+║  GET    List posts        ║│ Request  Response  Headers                     │
+║  GET    Get post 1        ║│────────────────────────────────────────────────│
+║  POST   Create post       ║│201 Created                                     │
+║▾ History (2)              ║│412ms · 12/13/2026, 5:30:40 PM                  │
+║  201 POST   /posts        ║│{ "title": "Hello", "id": 101, ... }            │
+╚═══════════════════════════╝└────────────────────────────────────────────────┘
+1Help  2Send  3View  4Edit  7New  8Del  9Redact  10Quit
+```
 
 ## Features
 
-- 🎨 **Norton Commander-style TUI** – A beautiful, keyboard-driven Terminal User Interface built with Ink and React Flexbox layouts.
-- 🔒 **Automatic Redaction** – Instantly masks sensitive data (passwords, tokens, API keys, cookies) in headers and bodies before they hit your screen.
-- ⚡ **Hybrid CLI** – Launch the interactive TUI for complex workflows, or run quick one-off requests like `curl`.
-- 🕐 **Detailed Timings** – Track duration and performance metrics for every request.
-- 🔌 **Framework Middleware** – Drop-in plugins for Express, Fastify, and Axios.
-- 📦 **Local-First** – No cloud, no accounts, no tracking. Collections are saved as plain JSON/YAML files on your disk.
-- 🎯 **Offline & Air-gapped** – Works perfectly in containers, SSH sessions, and CI environments.
+- 🎨 **Norton Commander-style TUI**: a keyboard-driven, two-pane terminal UI built with Ink. F-keys work as you'd expect, and digits 1–0 stand in for terminals that swallow them.
+- 🔒 **Automatic redaction**: passwords, tokens, API keys, cookies and secret query parameters are masked in headers, bodies (JSON, form-encoded, nested) and URLs before they reach your screen or disk.
+- ⚡ **Hybrid CLI**: open the TUI for exploring, or fire one-off requests like `curl`, with `--raw` output for piping and `--fail` exit codes for scripts.
+- 🕐 **Timings**: every exchange records its duration and timestamp.
+- 🔌 **Framework middleware**: drop-in integrations for Express, Fastify and Axios.
+- 📦 **Local-first**: no cloud, no accounts, no tracking. Collections are plain JSON files you can commit.
+- 🧩 **Variables**: `{{name}}` placeholders from `environment.json` and `{{$env.NAME}}` from your shell.
+- 🎯 **Works anywhere**: containers, SSH sessions and CI.
+
+Requires Node.js 20.3 or newer.
 
 ## Installation
 
 ```bash
 npm install -g api-debugger
+```
 
-# or use directly via npx
+Or run it without installing:
+
+```bash
 npx api-debugger
 ```
 
-## Usage
+## 1. Interactive TUI
 
-### 1. Interactive TUI (Norton Commander Style)
-Simply run the command without arguments to launch the full-screen Terminal UI.
+Run without arguments to open the full-screen UI. It reads and writes `./.api-debugger/` by default; use `--dir` to point elsewhere.
 
 ```bash
 api-debugger
 ```
 
-Use `Tab` to switch between the Collection Tree (left pane) and the Inspector (right pane). Use `F-keys` to send requests, edit payloads, and save collections.
-
-### 2. One-off CLI Commands
-Need to quickly debug a failing endpoint from your terminal? Use the subcommands.
-
 ```bash
-# Simple GET
-api-debugger get https://api.github.com/users/octocat
-
-# POST with headers and body
-api-debugger post https://api.example.com/login \
-  -H "content-type: application/json" \
-  -H "x-api-key: secret-key" \
-  -d '{"email":"user@example.com","password":"secret123"}'
+api-debugger --dir examples/.api-debugger
 ```
 
-## Middleware Integration
+| Key | Action |
+| --- | --- |
+| `Tab` | Switch between the Collections tree and the Inspector |
+| `↑ ↓` / `j k`, `PgUp PgDn Home End` | Move the cursor (left pane) or scroll (right pane) |
+| `Enter` / `→` | Expand or collapse a folder, open a request, cycle Inspector tabs |
+| `←` | Collapse, jump to the parent, or go back to the tree |
+| `F1` / `?` | Help |
+| `F2` / `s` | Send the selected request, or re-send a history entry |
+| `F3` / `v` | Cycle Inspector tabs: Request → Response → Headers |
+| `F4` / `e` | Edit the request (on a history entry: save it to a collection) |
+| `F7` / `n` | New request |
+| `F8` / `d` / `Del` | Delete a request, collection or history entry (asks first) |
+| `F9` / `r` | Show or mask secrets |
+| `F10` / `q` / `Ctrl+C` | Quit |
 
-Use `api-debugger` as a library in your Node.js servers to intercept and log traffic safely.
+In the editor, `Tab` / `Shift+Tab` (or `↑ ↓`) move between fields, `Enter` adds a line in the Headers and Body fields, `←/→` on the Method field cycles through common methods, `F2` / `Ctrl+S` saves and `Esc` cancels. Typing a new collection name creates that collection.
+
+Secrets are sent as you typed them but are masked on screen and in `history.json`. Because of that, a history entry with masked values can't be replayed blindly: press `F4` to save it to a collection and fill the secrets back in.
+
+### Data directory
+
+```
+.api-debugger/
+├── collections/
+│   └── my-api.json      # one file per collection: { "name": ..., "requests": [...] }
+├── environment.json     # { "base": "https://api.example.com" }  →  {{base}}
+└── history.json         # last 200 exchanges sent from the TUI (redacted)
+```
+
+Collections are meant to be committed. You'll usually want `history.json` in your `.gitignore`, along with `environment.json` if it holds anything private. Use `{{$env.API_TOKEN}}` to read secrets from the shell instead of writing them to disk.
+
+A saved request looks like this:
+
+```json
+{
+  "name": "My API",
+  "requests": [
+    {
+      "id": "a1b2c3d4",
+      "name": "Create user",
+      "method": "POST",
+      "url": "{{base}}/users",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer {{$env.API_TOKEN}}" },
+      "body": "{ \"name\": \"Ada\" }"
+    }
+  ]
+}
+```
+
+## 2. One-off CLI commands
+
+```bash
+# Simple GET (http:// is assumed when no scheme is given)
+api-debugger get https://api.github.com/users/octocat
+
+# POST with headers and a JSON body (content-type is set automatically)
+api-debugger post https://api.example.com/login \
+  -H "x-api-key: secret-key" \
+  -d '{"email":"user@example.com","password":"secret123"}' \
+  -v
+```
+
+Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `request <METHOD> <url>` for any other method.
+
+| Option | Description |
+| --- | --- |
+| `-H, --header "Name: value"` | Add a header (repeatable) |
+| `-d, --data <body>` | Request body; `@file` reads a file, `@-` reads stdin |
+| `-v, --verbose` | Show request and response headers and bodies |
+| `-o, --output <file>` | Append the exchange (redacted) to a JSON log file |
+| `--no-redact` | Show secrets instead of masking them |
+| `-t, --timeout <ms>` | Abort after this many milliseconds |
+| `--raw` | Print only the response body, for piping into `jq` and friends |
+| `--fail` | Exit with code 22 for HTTP status ≥ 400 |
+| `--dir <path>` | Where to read `environment.json` from (default `.api-debugger`) |
+
+Exit codes: `0` success, `1` network or usage error, `22` HTTP error with `--fail`.
+
+See [`examples/cli-usage.sh`](examples/cli-usage.sh) for more.
+
+## 3. Middleware
+
+All integrations accept these options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `redact` | `true` | Mask secrets before logging/exporting |
+| `verbose` | `false` | Print headers and bodies, not just the status line |
+| `exportJson` | none | Append every exchange to this JSON file |
+| `logger` | console | `(log: LogData) => void`; receives the redacted log |
+
+Express and Fastify also accept `logErrorsOnly`, `excludePaths` (e.g. `['/health']`, which also matches `/health/live` but not `/healthy`), `logRequestBody`, `logResponseBody` and `maxBodySize` (bytes, default 10 KB). Fastify also accepts `transformLog(log)`, which runs before redaction.
 
 ### Express
+
+Register it after your body parser so request bodies are captured.
+
 ```typescript
 import express from 'express';
 import { expressDebugger } from 'api-debugger/middleware/express';
 
 const app = express();
 app.use(express.json());
-
-app.use(expressDebugger({
-  verbose: true,
-  logErrorsOnly: false,
-  excludePaths: ['/health']
-}));
+app.use(expressDebugger({ verbose: true, excludePaths: ['/health'] }));
 
 app.listen(3000);
 ```
 
 ### Fastify
+
+The plugin applies to the whole app, nested plugins included.
+
 ```typescript
 import fastify from 'fastify';
 import { fastifyDebugger } from 'api-debugger/middleware/fastify';
 
 const app = fastify();
-app.register(fastifyDebugger, {
-  verbose: true,
-  logRequestBody: true
-});
+await app.register(fastifyDebugger, { verbose: true, logErrorsOnly: false });
 ```
 
 ### Axios
+
+Logs successful responses, HTTP errors and network failures.
+
 ```typescript
 import axios from 'axios';
 import { createDebugAxios } from 'api-debugger/middleware/axios';
 
-const api = createDebugAxios(axios.create(), { verbose: true });
+const api = createDebugAxios(axios.create({ baseURL: 'https://api.example.com' }), { verbose: true });
 ```
+
+## 4. Library API
+
+```typescript
+import { executeRequest, redactLog, formatLog, exportToJson } from 'api-debugger';
+
+const { data, error } = await executeRequest('https://api.example.com/users', {
+  method: 'GET',
+  headers: { Authorization: 'Bearer …' },
+  timeout: 5000,
+});
+
+console.log(formatLog(data, { verbose: true })); // redacted by default
+await exportToJson(redactLog(data), 'logs/requests.json');
+```
+
+`executeRequest` never throws; failures come back as `error` and a response status of `0`. Also exported: `redactHeaders`, `redactBody`, `redactUrl`, `CollectionStore`, `loadEnvironment`, `interpolate`, `loadHistory` and the `LogData`, `Collection` and `SavedRequest` types.
 
 ## Architecture
 
-`api-debugger` is built with strict separation of concerns:
+- **`src/core/`**: pure TypeScript with no UI dependencies. Fetcher, redactor, logger, history, collections and environment.
+- **`src/tui/`**: the Terminal UI, built with **Ink** (React for the CLI). Key parsing lives in `keys.ts`.
+- **`src/store/`**: application state in **Zustand**, injected through React context so it can be tested.
+- **`src/middleware/`**: Express, Fastify and Axios adapters, sharing one reporting pipeline.
+- **`src/cli.tsx`** and **`src/commands.ts`**: command-line parsing and the one-off request commands.
 
-- **`src/core/`** – Pure TypeScript logic. The HTTP fetcher, redactor, and types. No UI dependencies.
-- **`src/tui/`** – The interactive Terminal UI built with **Ink** (React for CLI) and **Zustand** for state management.
-- **`src/middleware/`** – Framework-specific adapters that hook into Express, Fastify, and Axios.
+## Development
 
-## Local-First Storage
+```bash
+npm install
+```
 
-Unlike cloud-based API clients, your collections and environments are stored as plain text files in your project directory (similar to Bruno or Insomnia). This means you can commit your API test suites directly to Git.
+```bash
+npm run build      # compile to dist/
+```
+
+```bash
+npm test           # build, then run the node:test suite
+```
+
+```bash
+npm start          # launch the TUI from the build
+```
 
 ## License
 
