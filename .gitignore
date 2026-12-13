@@ -116,3 +116,5 @@ logs.json
 # Docs site (VitePress)
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+# VitePress static assets (the `public/` rule above would hide them)
+!docs/public/
