@@ -113,12 +113,16 @@ const until = async (fn, ms = 5000) => {
   }
 };
 
+// The test runner turns colours on when run from a terminal (FORCE_COLOR), so
+// compare against the screen with colour codes removed.
+const plain = (ui) => ui.lastFrame().replace(/\x1b\[[0-9;]*m/g, '');
+
 /** Waits until the screen matches (or, with `not`, stops matching) a pattern. */
 async function screen(ui, pattern, { not = false, ms = 5000 } = {}) {
   try {
-    await until(() => pattern.test(ui.lastFrame()) !== not, ms);
+    await until(() => pattern.test(plain(ui)) !== not, ms);
   } catch {
-    (not ? assert.doesNotMatch : assert.match)(ui.lastFrame(), pattern);
+    (not ? assert.doesNotMatch : assert.match)(plain(ui), pattern);
   }
 }
 
@@ -140,7 +144,7 @@ test('TUI shows collections, inspects a request with masked secrets, and sends i
 
     await press('down');
     await screen(ui, /authorization: \[REDACTED\]/);
-    assert.doesNotMatch(ui.lastFrame(), /s3cret/);
+    assert.doesNotMatch(plain(ui), /s3cret/);
 
     await press('f9');
     await screen(ui, /authorization: Bearer s3cret/);
