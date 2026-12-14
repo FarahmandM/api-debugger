@@ -11,6 +11,7 @@ export default defineConfig({
   description:
     'Debug HTTP APIs from the terminal: a Norton Commander-style TUI, a curl-like CLI and Express/Fastify/Axios middleware, with automatic secret redaction.',
   cleanUrls: true,
+  sitemap: { hostname: 'https://api-debugger.js.org' },
   lastUpdated: true,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],

@@ -5,7 +5,7 @@
 [![npm version](https://badge.fury.io/js/api-debugger.svg)](https://badge.fury.io/js/api-debugger)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue.svg)](https://www.typescriptlang.org/)
 
-📖 **Documentation: [farahmandm.github.io/api-debugger](https://farahmandm.github.io/api-debugger/)**
+📖 **Documentation: [api-debugger.js.org](https://api-debugger.js.org)**
 
 ```
  API Debugger  │  .api-debugger  │  secrets masked
