@@ -245,6 +245,8 @@ npm run docs:dev           # local preview with hot reload
 npm run docs:screenshots   # re-render docs/public/tui-*.svg from the real TUI
 ```
 
+`docs/package.json` overrides VitePress's Vite 5 with Vite 6, which fixes the dev-server advisories (GHSA-67mh-4wv8-2f99 and others) that VitePress 1.6.4 can't pick up on its own. Remove the `overrides` entry once a stable VitePress release ships with a fixed Vite.
+
 ### Releasing
 
 Publishing is automated by [`.github/workflows/publish.yml`](.github/workflows/publish.yml). To release:
