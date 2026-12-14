@@ -103,48 +103,63 @@ async function setup({ withCollection = true, fetchImpl } = {}) {
   return { dir, store, ui, press, calls };
 }
 
-const until = async (fn, ms = 1000) => {
+// Wait for a condition instead of sleeping a fixed time, so slow machines
+// (busy CPU, slow disk, antivirus) don't make the tests flaky.
+const until = async (fn, ms = 5000) => {
   const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error('timed out');
+  while (!(await fn())) {
+    if (Date.now() > end) throw new Error('timed out waiting for condition');
     await delay(10);
+  }
+};
+
+/** Waits until the screen matches (or, with `not`, stops matching) a pattern. */
+async function screen(ui, pattern, { not = false, ms = 5000 } = {}) {
+  try {
+    await until(() => pattern.test(ui.lastFrame()) !== not, ms);
+  } catch {
+    (not ? assert.doesNotMatch : assert.match)(ui.lastFrame(), pattern);
+  }
+}
+
+const readJson = async (file) => {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch {
+    return undefined;
   }
 };
 
 test('TUI shows collections, inspects a request with masked secrets, and sends it', async () => {
   const { ui, press, calls, store, dir } = await setup();
   try {
-    let frame = ui.lastFrame();
-    assert.match(frame, /Users API \(2\)/);
-    assert.match(frame, /List users/);
-    assert.match(frame, /History \(0\)/);
-    assert.match(frame, /Help/);
+    await screen(ui, /Users API \(2\)/);
+    await screen(ui, /List users/);
+    await screen(ui, /History \(0\)/);
+    await screen(ui, /Help/);
 
     await press('down');
-    frame = ui.lastFrame();
-    assert.match(frame, /authorization: \[REDACTED\]/);
-    assert.doesNotMatch(frame, /s3cret/);
+    await screen(ui, /authorization: \[REDACTED\]/);
+    assert.doesNotMatch(ui.lastFrame(), /s3cret/);
 
     await press('f9');
-    assert.match(ui.lastFrame(), /authorization: Bearer s3cret/);
+    await screen(ui, /authorization: Bearer s3cret/);
     await press('f9');
 
     await press('f2');
     await until(() => calls.length === 1 && !store.getState().sending);
-    await delay(30);
     assert.equal(calls[0].url, 'http://api.test/users', '{{base}} is filled in');
     assert.equal(calls[0].init.headers.authorization, 'Bearer s3cret', 'the real secret is sent');
-    frame = ui.lastFrame();
-    assert.match(frame, /200 OK/);
-    assert.match(frame, /"users"/);
-    assert.match(frame, /"token": "\[REDACTED\]"/);
-    assert.match(frame, /History \(1\)/);
+    await screen(ui, /200 OK/);
+    await screen(ui, /"users"/);
+    await screen(ui, /"token": "\[REDACTED\]"/);
+    await screen(ui, /History \(1\)/);
 
     await press('f3');
-    assert.match(ui.lastFrame(), /content-type: application\/json/);
+    await screen(ui, /content-type: application\/json/);
 
+    await until(async () => (await loadHistory(path.join(dir, 'history.json'))).length === 1);
     const history = await loadHistory(path.join(dir, 'history.json'));
-    assert.equal(history.length, 1);
     assert.equal(history[0].request.headers.authorization, '[REDACTED]', 'history on disk is redacted');
   } finally {
     ui.unmount();
@@ -154,10 +169,10 @@ test('TUI shows collections, inspects a request with masked secrets, and sends i
 test('TUI creates a request with the editor and saves it to disk', async () => {
   const { ui, press, dir } = await setup({ withCollection: false });
   try {
-    assert.match(ui.lastFrame(), /No collections yet/);
+    await screen(ui, /No collections yet/);
     await press('f7');
-    assert.match(ui.lastFrame(), /New request/);
-    assert.match(ui.lastFrame(), /› Collection +Default/, 'label and value are separated');
+    await screen(ui, /New request/);
+    await screen(ui, /› Collection +Default/);
 
     // Collection field: replace "Default" with "Demo".
     await press('\x15', 'Demo', 'tab');
@@ -167,14 +182,14 @@ test('TUI creates a request with the editor and saves it to disk', async () => {
     await press('Accept: application/json', 'enter', 'X-Trace: 1', 'tab');
     await press('{"hello":"world"}');
     await press('f2');
-    await delay(50);
 
-    const frame = ui.lastFrame();
-    assert.match(frame, /Demo \(1\)/);
-    assert.match(frame, /Ping/);
-    assert.match(frame, /Saved "Ping" to Demo/);
+    await screen(ui, /Saved "Ping" to Demo/);
+    await screen(ui, /Demo \(1\)/);
+    await screen(ui, /Ping/);
 
-    const saved = JSON.parse(await fs.readFile(path.join(dir, 'collections', 'demo.json'), 'utf8'));
+    const file = path.join(dir, 'collections', 'demo.json');
+    await until(async () => (await readJson(file))?.requests?.length === 1);
+    const saved = await readJson(file);
     assert.equal(saved.name, 'Demo');
     assert.equal(saved.requests[0].method, 'POST');
     assert.equal(saved.requests[0].url, 'http://localhost/ping');
@@ -189,24 +204,24 @@ test('TUI edits, cancels, and deletes with confirmation', async () => {
   const { ui, press, dir } = await setup();
   try {
     await press('down', 'f4');
-    assert.match(ui.lastFrame(), /Edit request/);
+    await screen(ui, /Edit request/);
     await press('esc');
-    await delay(20);
-    assert.doesNotMatch(ui.lastFrame(), /Edit request/);
+    await screen(ui, /Edit request/, { not: true });
 
     await press('f4', 'tab', 'tab', 'tab', 'tab', 'enter', 'X-New: yes', 'f2');
-    await delay(50);
-    let saved = JSON.parse(await fs.readFile(path.join(dir, 'collections', 'users-api.json'), 'utf8'));
+    const file = path.join(dir, 'collections', 'users-api.json');
+    await until(async () => 'X-New' in ((await readJson(file))?.requests?.[0]?.headers ?? {}));
+    let saved = await readJson(file);
     assert.deepEqual(saved.requests[0].headers, { authorization: 'Bearer s3cret', 'X-New': 'yes' });
 
     await press('f8');
-    assert.match(ui.lastFrame(), /Delete request "List users"\? \[y\/N\]/);
+    await screen(ui, /Delete request "List users"\? \[y\/N\]/);
     await press('n');
     await press('f8', 'y');
-    await delay(50);
-    saved = JSON.parse(await fs.readFile(path.join(dir, 'collections', 'users-api.json'), 'utf8'));
+    await until(async () => (await readJson(file))?.requests?.length === 1);
+    saved = await readJson(file);
     assert.deepEqual(saved.requests.map((r) => r.name), ['Create user']);
-    assert.match(ui.lastFrame(), /Users API \(1\)/);
+    await screen(ui, /Users API \(1\)/);
   } finally {
     ui.unmount();
   }
@@ -219,14 +234,14 @@ test('TUI navigation: collapse, focus switch, help, and network errors', async (
   const { ui, press, store } = await setup({ fetchImpl });
   try {
     await press('enter'); // collapse "Users API"
-    assert.doesNotMatch(ui.lastFrame(), /List users/);
+    await screen(ui, /List users/, { not: true });
     await press('right');
-    assert.match(ui.lastFrame(), /List users/);
+    await screen(ui, /List users/);
 
     await press('f1');
-    assert.match(ui.lastFrame(), /Switch between Collections and Inspector/);
+    await screen(ui, /Switch between Collections and Inspector/);
     await press('x');
-    assert.doesNotMatch(ui.lastFrame(), /Switch between Collections and Inspector/);
+    await screen(ui, /Switch between Collections and Inspector/, { not: true });
 
     await press('down', 'tab');
     assert.equal(store.getState().focus, 'right');
@@ -234,13 +249,12 @@ test('TUI navigation: collapse, focus switch, help, and network errors', async (
 
     await press('2'); // digit alias for F2
     await until(() => !store.getState().sending && store.getState().history.length === 1);
-    await delay(30);
-    assert.match(ui.lastFrame(), /ECONNREFUSED/);
+    await screen(ui, /ECONNREFUSED/);
 
     // History entries with masked secrets cannot be replayed blindly.
     await press('end');
     await press('f2');
-    assert.match(ui.lastFrame(), /masked secrets/);
+    await screen(ui, /masked secrets/);
   } finally {
     ui.unmount();
   }
