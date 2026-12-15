@@ -118,3 +118,6 @@ docs/.vitepress/dist/
 docs/.vitepress/cache/
 # VitePress static assets (the `public/` rule above would hide them)
 !docs/public/
+
+# Local TUI data from trying the tool in this repo (examples/.api-debugger stays tracked)
+/.api-debugger/
