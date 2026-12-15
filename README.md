@@ -270,3 +270,5 @@ The workflow then tests the package and publishes it to npm with provenance. Pre
 ## License
 
 MIT © Farahmand Moslemi
+
+API Debugger is provided "as is", without warranty of any kind. Secret redaction is best effort and works by field and header name, so review logs before sharing them. See [License & disclaimer](https://api-debugger.js.org/legal) for details and the privacy note.

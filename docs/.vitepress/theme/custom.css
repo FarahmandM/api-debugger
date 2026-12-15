@@ -31,3 +31,18 @@
   line-height: 1.4;
   background: var(--vp-c-bg-soft);
 }
+
+/* Wrap the license text instead of scrolling sideways. */
+.legal-page .vp-doc div[class*='language-'] pre,
+.legal-page .vp-doc div[class*='language-'] code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: auto;
+}
+
+/* The LICENSE file is hard-wrapped at ~78 columns: fit it on wide screens. */
+@media (min-width: 768px) {
+  .legal-page .vp-doc div[class*='language-'] code {
+    font-size: 12.5px;
+  }
+}

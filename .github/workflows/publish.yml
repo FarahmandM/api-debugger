@@ -3,8 +3,10 @@ name: Publish to npm
 on:
   release:
     types: [published]
-  # Manual retry from the Actions tab (publishes the version in package.json
-  # on the chosen branch).
+  # Manual retry from the Actions tab: "Run workflow", then under "Use
+  # workflow from" pick the release *tag* (e.g. v2.0.2), not master. The `npm`
+  # environment only allows tags, and the run publishes the package.json
+  # version at that tag. Re-running for a version already on npm fails safely.
   workflow_dispatch:
 
 # npm trusted publishing (OIDC): no npm token is stored on GitHub. On

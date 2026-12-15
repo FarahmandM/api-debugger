@@ -85,12 +85,24 @@ export default defineConfig({
             { text: 'Log format', link: '/reference/log-format' },
           ],
         },
+        {
+          text: 'About',
+          items: [{ text: 'License & disclaimer', link: '/legal' }],
+        },
       ],
     },
 
     socialLinks: [
       { icon: 'github', link: 'https://github.com/FarahmandM/api-debugger' },
-      { icon: 'npm', link: 'https://www.npmjs.com/package/api-debugger' },
+      {
+        // Inline so the site loads no third-party icons (the built-in npm icon
+        // is fetched from api.iconify.design).
+        icon: {
+          svg: '<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>npm</title><path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.13 5.323l13.837.019-.009 13.836h-3.464l.01-10.382h-3.456L12.04 19.17H5.113z"/></svg>',
+        },
+        link: 'https://www.npmjs.com/package/api-debugger',
+        ariaLabel: 'npm',
+      },
     ],
 
     editLink: {
@@ -101,7 +113,7 @@ export default defineConfig({
     search: { provider: 'local' },
 
     footer: {
-      message: 'Released under the MIT License.',
+      message: `Released under the <a href="${base}legal#license">MIT License</a>. Provided "as is", without warranty. · <a href="${base}legal#disclaimer">Disclaimer</a> · <a href="${base}legal#privacy">Privacy</a>`,
       copyright: 'Copyright © 2018-present Farahmand Moslemi',
     },
   },
