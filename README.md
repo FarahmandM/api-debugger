@@ -4,6 +4,7 @@
 
 [![npm version](https://badge.fury.io/js/api-debugger.svg)](https://badge.fury.io/js/api-debugger)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue.svg)](https://www.typescriptlang.org/)
+[![Docs](https://img.shields.io/badge/docs-api--debugger.js.org-0f766e.svg)](https://api-debugger.js.org)
 
 📖 **Documentation: [api-debugger.js.org](https://api-debugger.js.org)**
 
@@ -32,6 +33,8 @@
 - 🎯 **Works anywhere**: containers, SSH sessions and CI.
 
 Requires Node.js 20.3 or newer.
+
+**Full guide → [Getting started](https://api-debugger.js.org/guide/getting-started)**
 
 ## Installation
 
@@ -106,6 +109,8 @@ A saved request looks like this:
 }
 ```
 
+**Full guides → [Interactive TUI](https://api-debugger.js.org/guide/tui) · [Collections & variables](https://api-debugger.js.org/guide/collections)**
+
 ## 2. One-off CLI commands
 
 ```bash
@@ -136,6 +141,8 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 Exit codes: `0` success, `1` network or usage error, `22` HTTP error with `--fail`.
 
 See [`examples/cli-usage.sh`](examples/cli-usage.sh) for more.
+
+**Full guide → [Command line](https://api-debugger.js.org/guide/cli)**
 
 ## 3. Middleware
 
@@ -188,6 +195,8 @@ import { createDebugAxios } from 'api-debugger/middleware/axios';
 const api = createDebugAxios(axios.create({ baseURL: 'https://api.example.com' }), { verbose: true });
 ```
 
+**Full guides → [Middleware overview](https://api-debugger.js.org/middleware/) · [Express](https://api-debugger.js.org/middleware/express) · [Fastify](https://api-debugger.js.org/middleware/fastify) · [Axios](https://api-debugger.js.org/middleware/axios) · [Secret redaction](https://api-debugger.js.org/guide/redaction)**
+
 ## 4. Library API
 
 ```typescript
@@ -204,6 +213,8 @@ await exportToJson(redactLog(data), 'logs/requests.json');
 ```
 
 `executeRequest` never throws; failures come back as `error` and a response status of `0`. Also exported: `redactHeaders`, `redactBody`, `redactUrl`, `CollectionStore`, `loadEnvironment`, `interpolate`, `loadHistory` and the `LogData`, `Collection` and `SavedRequest` types.
+
+**Full reference → [Library API](https://api-debugger.js.org/reference/api) · [Log format](https://api-debugger.js.org/reference/log-format)**
 
 ## Architecture
 
