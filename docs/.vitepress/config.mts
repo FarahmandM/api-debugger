@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitepress';
+
+// Shown in the nav; read from the package so it follows every release.
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
 // The deploy workflow sets DOCS_BASE from GitHub Pages: `/api-debugger/` on
 // farahmandm.github.io, `/` once a custom domain (api-debugger.js.org) is set.
@@ -35,7 +39,7 @@ export default defineConfig({
       { text: 'Middleware', link: '/middleware/', activeMatch: '/middleware/' },
       { text: 'API', link: '/reference/api', activeMatch: '/reference/' },
       {
-        text: 'v2.0.0',
+        text: `v${version}`,
         items: [
           { text: 'Release notes', link: 'https://github.com/FarahmandM/api-debugger/releases' },
           { text: 'npm', link: 'https://www.npmjs.com/package/api-debugger' },
