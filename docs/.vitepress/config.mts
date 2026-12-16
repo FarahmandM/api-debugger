@@ -29,6 +29,10 @@ export default defineConfig({
         content: 'The Midnight Commander of API debugging: TUI, CLI and middleware with automatic secret redaction.',
       },
     ],
+    [
+      'meta',
+      { name: 'google-site-verification', content: 'A7p57RfD_fv7WxtIzXDNrVZqx4IFtjZ4H8OsLIpuEdI' },
+    ],
   ],
 
   themeConfig: {
