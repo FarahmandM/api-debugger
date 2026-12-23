@@ -297,16 +297,20 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           timeout: options.timeout ?? 30000,
         });
         set((s) => ({
-          sending: false,
           results: key ? { ...s.results, [key]: data } : s.results,
           view: 'response',
           scroll: 0,
         }));
-        await recordHistory(data);
-
-        if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
-        if (error) get().setStatus(error.message, 'error');
-        else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
+        try {
+          await recordHistory(data);
+          if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
+          if (error) get().setStatus(error.message, 'error');
+          else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
+        } finally {
+          // Only finish once history is saved and the status is set, so a key
+          // pressed meanwhile can't be overwritten by this request's result.
+          set({ sending: false });
+        }
       },
 
       openEditor: () => {
