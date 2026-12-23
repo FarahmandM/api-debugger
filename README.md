@@ -32,7 +32,7 @@
 - 🧩 **Variables**: `{{name}}` placeholders from `environment.json` and `{{$env.NAME}}` from your shell.
 - 🎯 **Works anywhere**: containers, SSH sessions and CI.
 
-Requires Node.js 20.3 or newer.
+Requires Node.js 22.12 or newer.
 
 **Full guide → [Getting started](https://api-debugger.js.org/guide/getting-started)**
 

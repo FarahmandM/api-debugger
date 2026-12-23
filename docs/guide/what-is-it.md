@@ -21,5 +21,5 @@ All three share the same core: the same request runner, the same [log format](/r
 
 ## Requirements
 
-- Node.js **20.3** or newer
+- Node.js **22.12** or newer
 - Any terminal with colour support for the TUI. Function keys are optional: digits work too.

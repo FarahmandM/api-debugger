@@ -18,7 +18,7 @@ npm install --save-dev api-debugger
 
 :::
 
-API Debugger needs Node.js 20.3 or newer. Check with `node --version`.
+API Debugger needs Node.js 22.12 or newer. Check with `node --version`.
 
 ## Send your first request
 

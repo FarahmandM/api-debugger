@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useStdout } from 'ink';
 
 export function useTerminalSize(): { columns: number; rows: number } {
-  const { stdout } = useStdout();
+  // Ink types this as a plain WritableStream; at runtime it is a TTY stream (or a test double) with columns/rows.
+  const stdout = useStdout().stdout as NodeJS.WriteStream;
   const read = () => ({ columns: stdout.columns || 100, rows: stdout.rows || 30 });
   const [size, setSize] = useState(read);
 
