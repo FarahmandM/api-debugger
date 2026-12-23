@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/**'
       - '.github/workflows/docs.yml'
+      - 'package.json' # the nav shows the package version
   workflow_dispatch:
 
 permissions:
