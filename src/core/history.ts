@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { LogData } from './types.js';
+import { writePrivateFile } from './files.js';
 
 // Writes to the same file are chained so concurrent requests never
 // read-modify-write over each other.
@@ -27,17 +28,13 @@ async function readArray(filepath: string): Promise<LogData[]> {
   }
 }
 
-async function writeAtomic(filepath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filepath), { recursive: true });
-  const tmp = `${filepath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, content);
-  await fs.rename(tmp, filepath);
-}
+const writeAtomic = writePrivateFile;
 
 /**
  * Appends a debug log to a JSON array file on disk, creating it if needed.
  * Used by the CLI (`-o log.json`), the middleware (`exportJson`) and the TUI.
- * When `maxEntries` is given, only the newest entries are kept.
+ * When `maxEntries` is given, only the newest entries are kept. The file is
+ * written atomically and readable by its owner only.
  */
 export function exportToJson(data: LogData, filepath: string, maxEntries?: number): Promise<void> {
   return enqueue(filepath, async () => {

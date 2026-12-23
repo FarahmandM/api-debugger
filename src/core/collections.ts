@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Collection, SavedRequest } from './types.js';
+import { writePrivateFile } from './files.js';
 
 export const DEFAULT_DATA_DIR = '.api-debugger';
 
@@ -80,11 +81,8 @@ export class CollectionStore {
   }
 
   async save(collection: Collection): Promise<void> {
-    await fs.mkdir(this.dir, { recursive: true });
     const { id, ...content } = collection;
-    const tmp = `${this.file(id)}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(content, null, 2) + '\n');
-    await fs.rename(tmp, this.file(id));
+    await writePrivateFile(this.file(id), JSON.stringify(content, null, 2) + '\n');
   }
 
   async remove(id: string): Promise<void> {

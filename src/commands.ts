@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { executeRequest } from './core/fetcher.js';
+import { sanitizeForTerminal } from './core/sanitize.js';
 import { parseHeaderLines } from './core/headers.js';
 import { formatLog } from './core/logger.js';
 import { exportToJson } from './core/history.js';
@@ -18,6 +19,7 @@ export interface RequestCommandOptions {
   raw?: boolean;
   fail?: boolean;
   dir?: string;
+  maxBody?: string | number;
 }
 
 export interface CommandIO {
@@ -25,6 +27,8 @@ export interface CommandIO {
   stderr: (text: string) => void;
   readStdin: () => Promise<string>;
   fetch?: typeof fetch;
+  /** True when stdout is a terminal: `--raw` output then has its control characters escaped. */
+  isTTY?: boolean;
 }
 
 const defaultIO: CommandIO = {
@@ -35,6 +39,7 @@ const defaultIO: CommandIO = {
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
     return Buffer.concat(chunks).toString('utf8');
   },
+  isTTY: process.stdout.isTTY === true,
 };
 
 /** `-d @file` reads a file, `-d @-` reads stdin, anything else is used as-is. */
@@ -44,6 +49,8 @@ async function resolveData(data: string | undefined, io: CommandIO): Promise<str
   if (data.startsWith('@') && data.length > 1) return fs.readFile(data.slice(1), 'utf8');
   return data;
 }
+
+const isTooLarge = (body: unknown) => typeof body === 'string' && /^\[BODY TOO LARGE - over \d+ bytes\]$/.test(body);
 
 function looksLikeJson(text: string): boolean {
   try {
@@ -100,17 +107,31 @@ export async function runRequestCommand(
     return 1;
   }
 
+  const maxBodyBytes = opts.maxBody === undefined ? undefined : Number(opts.maxBody);
+  if (maxBodyBytes !== undefined && (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes <= 0)) {
+    io.stderr(`error: invalid --max-body "${opts.maxBody}"`);
+    return 1;
+  }
+
   const { data, error } = await executeRequest(url, {
     method: upperMethod,
     headers,
     body,
     timeout,
     fetch: io.fetch,
+    maxBodyBytes,
   });
 
   if (opts.raw) {
-    if (error) io.stderr(`error: ${error.message}`);
-    else io.stdout(formatBody(data.response.body));
+    if (error) {
+      io.stderr(`error: ${sanitizeForTerminal(error.message)}`);
+    } else if (isTooLarge(data.response.body)) {
+      io.stderr('error: the response body is larger than --max-body allows');
+      return 1;
+    } else {
+      const text = formatBody(data.response.body);
+      io.stdout(io.isTTY ? sanitizeForTerminal(text) : text);
+    }
   } else {
     io.stdout(formatLog(data, { verbose: opts.verbose ?? false, redact }));
   }

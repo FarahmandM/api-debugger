@@ -39,4 +39,4 @@ The logged URL includes `baseURL` and `params`. Sensitive query parameters are m
 
 ## Options
 
-The [common options](./#common-options): `redact`, `verbose`, `exportJson`, `logger`.
+The [common options](./#common-options): `redact`, `redactFields`, `verbose`, `exportJson`, `exportMaxEntries`, `logger`.

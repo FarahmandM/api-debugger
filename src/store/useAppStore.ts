@@ -8,6 +8,8 @@ import { exportToJson, loadHistory, saveHistory } from '../core/history.js';
 import { containsRedacted, redactLog } from '../core/redactor.js';
 import { loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
+import { limitBody } from '../core/body.js';
+import { restrictPermissions } from '../core/files.js';
 
 export type FocusPane = 'left' | 'right';
 export type InspectorView = 'request' | 'response' | 'headers';
@@ -15,6 +17,14 @@ export type Mode = 'browse' | 'edit' | 'confirm' | 'help';
 
 export const HISTORY_ID = '__history__';
 export const MAX_HISTORY = 200;
+/** Bodies larger than this are replaced by a placeholder in history.json. */
+export const MAX_HISTORY_BODY_BYTES = 256 * 1024;
+
+/** Names of the `{{$env.NAME}}` placeholders in a request. */
+export function envPlaceholders(request: SavedRequest): string[] {
+  const text = [request.url, ...Object.entries(request.headers).flat(), request.body ?? ''].join('\n');
+  return [...new Set([...text.matchAll(/\{\{\s*\$env\.([\w.-]+)\s*\}\}/g)].map((m) => m[1]))];
+}
 
 export type TreeItem =
   | { type: 'collection'; collection: Collection; expanded: boolean }
@@ -150,8 +160,15 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       }));
     };
 
+    // History is always stored redacted, whatever the screen shows (F9 /
+    // --no-redact only change the display), and without huge bodies.
     const recordHistory = async (log: LogData) => {
-      const entry = get().redact ? redactLog(log) : log;
+      const redacted = redactLog(log);
+      const entry: LogData = {
+        ...redacted,
+        request: { ...redacted.request, body: limitBody(redacted.request.body, MAX_HISTORY_BODY_BYTES) },
+        response: { ...redacted.response, body: limitBody(redacted.response.body, MAX_HISTORY_BODY_BYTES) },
+      };
       set((s) => ({ history: [entry, ...s.history].slice(0, MAX_HISTORY) }));
       try {
         await exportToJson(entry, historyFile, MAX_HISTORY);
@@ -159,6 +176,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         fail(err);
       }
     };
+
+    // Requests the user allowed to send environment variables, this session only.
+    const approvedEnv = new Set<string>();
 
     const focusItem = (predicate: (item: TreeItem) => boolean) => {
       const index = get().tree().findIndex(predicate);
@@ -184,6 +204,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       redact: options.redact ?? true,
 
       load: async () => {
+        // Older versions created these with default (often world-readable) permissions.
+        await restrictPermissions([
+          { path: dataDir, dir: true },
+          { path: collectionsStore.dir, dir: true },
+          { path: historyFile },
+        ]);
         const [collections, stored, vars] = await Promise.all([
           collectionsStore.list(),
           loadHistory(historyFile),
@@ -266,6 +292,32 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           const resolved = resolveRequest(item.request, get().vars);
           ({ method, url, headers, body } = resolved);
           key = resultKey(item.collection.id, item.request.id);
+
+          // A collection from someone else (e.g. a cloned repository) could use
+          // {{$env.NAME}} to send your environment's secrets to any host: ask first.
+          const names = envPlaceholders(item.request);
+          if (names.length) {
+            let host = url;
+            try {
+              host = new URL(/^[a-z][a-z\d+\-.]*:\/\//i.test(url) ? url : `http://${url}`).host;
+            } catch {
+              /* show the raw url */
+            }
+            const approval = `${key}\n${host}\n${names.join(',')}`;
+            if (!approvedEnv.has(approval)) {
+              set({
+                mode: 'confirm',
+                confirm: {
+                  message: `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')} to ${host}?`,
+                  onYes: async () => {
+                    approvedEnv.add(approval);
+                    await get().send();
+                  },
+                },
+              });
+              return;
+            }
+          }
         } else if (item.type === 'history') {
           const req = item.entry.request;
           if (containsRedacted(req.url) || containsRedacted(req.headers) || containsRedacted(req.body)) {
@@ -304,7 +356,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         try {
           await recordHistory(data);
           if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
-          if (error) get().setStatus(error.message, 'error');
+          if (error) get().setStatus((get().redact ? redactLog(data).error : undefined) ?? error.message, 'error');
           else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
         } finally {
           // Only finish once history is saved and the status is set, so a key

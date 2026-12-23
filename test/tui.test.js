@@ -66,7 +66,7 @@ test('editText edits single and multi-line values', () => {
   });
 });
 
-async function setup({ withCollection = true, fetchImpl } = {}) {
+async function setup({ withCollection = true, fetchImpl, redact, extraRequests = [] } = {}) {
   const dir = await tempDir();
   if (withCollection) {
     const store = new CollectionStore(dir);
@@ -76,6 +76,7 @@ async function setup({ withCollection = true, fetchImpl } = {}) {
       requests: [
         { id: 'r1', name: 'List users', method: 'GET', url: '{{base}}/users', headers: { authorization: 'Bearer s3cret' } },
         { id: 'r2', name: 'Create user', method: 'POST', url: '{{base}}/users', headers: {}, body: '{"name":"x"}' },
+        ...extraRequests,
       ],
     });
     await fs.writeFile(path.join(dir, 'environment.json'), JSON.stringify({ base: 'http://api.test' }));
@@ -90,7 +91,7 @@ async function setup({ withCollection = true, fetchImpl } = {}) {
         headers: { 'content-type': 'application/json' },
       });
     });
-  const store = createAppStore({ dataDir: dir, fetch });
+  const store = createAppStore({ dataDir: dir, fetch, redact });
   await store.getState().load();
   const ui = render(React.createElement(App, { store }));
   await delay(30);
@@ -153,7 +154,7 @@ test('TUI shows collections, inspects a request with masked secrets, and sends i
     await press('f2');
     await until(() => calls.length === 1 && !store.getState().sending);
     assert.equal(calls[0].url, 'http://api.test/users', '{{base}} is filled in');
-    assert.equal(calls[0].init.headers.authorization, 'Bearer s3cret', 'the real secret is sent');
+    assert.equal(new Headers(calls[0].init.headers).get('authorization'), 'Bearer s3cret', 'the real secret is sent');
     await screen(ui, /200 OK/);
     await screen(ui, /"users"/);
     await screen(ui, /"token": "\[REDACTED\]"/);
@@ -260,6 +261,55 @@ test('TUI navigation: collapse, focus switch, help, and network errors', async (
     await press('f2');
     await screen(ui, /masked secrets/);
   } finally {
+    ui.unmount();
+  }
+});
+
+test('TUI history on disk stays redacted even while secrets are shown', async () => {
+  const { ui, press, store, dir } = await setup({ redact: false });
+  try {
+    await press('down');
+    await screen(ui, /authorization: Bearer s3cret/);
+    await press('f2');
+    await until(() => !store.getState().sending && store.getState().history.length === 1);
+    const history = await readJson(path.join(dir, 'history.json'));
+    assert.equal(history[0].request.headers.authorization, '[REDACTED]');
+    assert.doesNotMatch(JSON.stringify(history), /s3cret|resp-token/);
+    if (process.platform !== 'win32') {
+      assert.equal((await fs.stat(path.join(dir, 'history.json'))).mode & 0o777, 0o600);
+      assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
+    }
+  } finally {
+    ui.unmount();
+  }
+});
+
+test('TUI asks before sending environment variables, and Enter means No', async () => {
+  process.env.API_DEBUGGER_TEST_SECRET = 'env-s3cret';
+  const { ui, press, store, calls } = await setup({
+    extraRequests: [
+      { id: 'r3', name: 'Uses env', method: 'GET', url: 'http://elsewhere.test/x', headers: { 'x-key': '{{$env.API_DEBUGGER_TEST_SECRET}}' } },
+    ],
+  });
+  try {
+    await press('down', 'down', 'down'); // "Uses env"
+    await screen(ui, /elsewhere\.test/);
+    await press('f2');
+    await screen(ui, /Send environment variable API_DEBUGGER_TEST_SECRET to elsewhere\.test\?/);
+    await press('enter');
+    await screen(ui, /Send environment variable/, { not: true });
+    assert.equal(calls.length, 0, 'Enter declines');
+
+    await press('f2');
+    await screen(ui, /Send environment variable/);
+    await press('y');
+    await until(() => calls.length === 1 && !store.getState().sending);
+    assert.equal(new Headers(calls[0].init.headers).get('x-key'), 'env-s3cret');
+
+    await press('f2'); // approved for this session: no second question
+    await until(() => calls.length === 2 && !store.getState().sending);
+  } finally {
+    delete process.env.API_DEBUGGER_TEST_SECRET;
     ui.unmount();
   }
 });

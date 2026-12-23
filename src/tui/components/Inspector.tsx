@@ -4,6 +4,7 @@ import { useAppStore, resultKey, InspectorView, AppState } from '../../store/use
 import { LogData } from '../../core/types.js';
 import { redactBody, redactHeaders, redactLog, redactUrl } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
+import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
 
 export interface Line {
@@ -24,13 +25,13 @@ interface Shown {
 function bodyLines(body: unknown): Line[] {
   const text = formatBody(body);
   if (!text) return [{ text: '(empty)', dim: true }];
-  return text.split('\n').map((t) => ({ text: t }));
+  return clean(text).split('\n').map((t) => ({ text: t }));
 }
 
 function headerLines(headers: Record<string, string>): Line[] {
   const entries = Object.entries(headers);
   if (!entries.length) return [{ text: '(none)', dim: true }];
-  return entries.map(([k, v]) => ({ text: `${k}: ${v}` }));
+  return entries.map(([k, v]) => ({ text: clean(`${k}: ${v}`) }));
 }
 
 /** Builds the lines the inspector shows for the selected item and tab. */
@@ -93,9 +94,9 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     lines.push({ text: 'Not sent yet. Press F2 to send.', dim: true });
   } else if (view === 'response') {
     if (log.error) {
-      lines.push({ text: `✖ ${log.error}`, color: 'red', bold: true });
+      lines.push({ text: clean(`✖ ${log.error}`), color: 'red', bold: true });
     } else {
-      lines.push({ text: `${log.response.status} ${log.response.statusText}`, color: statusColor(log.response.status), bold: true });
+      lines.push({ text: clean(`${log.response.status} ${log.response.statusText}`), color: statusColor(log.response.status), bold: true });
     }
     lines.push({ text: `${log.duration}ms · ${new Date(log.timestamp).toLocaleString()}`, dim: true }, { text: '' });
     if (!log.error) lines.push(...bodyLines(log.response.body));
@@ -135,7 +136,7 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
             <Text bold color={methodColor(title.method)}>
               {title.method}
             </Text>{' '}
-            {truncate(title.url || '(no URL)', width - title.method.length - 1)}
+            {truncate(clean(title.url) || '(no URL)', width - title.method.length - 1)}
           </Text>
           <Text wrap="truncate-end">
             {TABS.map((tab) => (

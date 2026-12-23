@@ -8,7 +8,10 @@ export {
   isSensitiveHeader,
   isSensitiveField,
   containsRedacted,
+  redactSecretsInText,
 } from './core/redactor.js';
+export type { ExtraNames } from './core/redactor.js';
+export { sanitizeForTerminal } from './core/sanitize.js';
 export { exportToJson, loadHistory, saveHistory } from './core/history.js';
 export { Logger, formatLog } from './core/logger.js';
 export { report } from './core/report.js';

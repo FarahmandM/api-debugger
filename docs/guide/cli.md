@@ -31,8 +31,9 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 | `-o, --output <file>` | Append the exchange to a JSON log file (redacted unless `--no-redact`) |
 | `--no-redact` | Show secrets instead of masking them |
 | `-t, --timeout <ms>` | Abort after this many milliseconds |
-| `--raw` | Print only the response body |
+| `--raw` | Print only the response body. On a terminal, control characters are shown as text; piped, the bytes are exact |
 | `--fail` | Exit with code `22` when the status is 400 or above |
+| `--max-body <bytes>` | Largest response body to read (default 10 MB). With `--raw`, a bigger body is an error |
 | `--dir <path>` | Where `environment.json` lives, for <code v-pre>{{variables}}</code> (default `.api-debugger`) |
 | `-h, --help` | Help for the command |
 

@@ -1,11 +1,23 @@
 export interface DebugOptions {
   /** Mask secrets in headers, bodies and URLs (default: true). */
   redact?: boolean;
+  /**
+   * More header, body field and query parameter names to mask, on top of the
+   * built-in rules, e.g. `['customerRef', 'X-Internal-Id']`. Matched like the
+   * built-in names: case-insensitive, ignoring `-`, `_` and spaces.
+   */
+  redactFields?: string[];
   /** Print headers and bodies, not only the status line (default: false). */
   verbose?: boolean;
-  /** Append every captured exchange to this JSON file. */
+  /** Append every captured exchange to this JSON file (created readable by its owner only). */
   exportJson?: string;
-  /** Custom sink. Receives the (already redacted, unless `redact: false`) log. */
+  /** Only the newest entries are kept in the `exportJson` file (default: 1000). */
+  exportMaxEntries?: number;
+  /**
+   * Custom sink. Receives the log already redacted (unless `redact: false`).
+   * It is your code: whatever it does with the data (print it, send it to a
+   * logging service) is up to you.
+   */
   logger?: (data: LogData) => void;
 }
 
@@ -81,6 +93,7 @@ export const SENSITIVE_HEADERS = [
   'x-amz-security-token',
   'x-session-token',
   'session-token',
+  'x-functions-key',
 ] as const;
 
 /**
@@ -111,7 +124,19 @@ export const SENSITIVE_BODY_FIELDS = [
   'private_key',
   'client_secret',
   'sessionid',
+  'credentials',
+  'jwt',
+  'cvc',
+  'otp',
+  'sig',
 ] as const;
+
+/**
+ * Names that contain one of these anywhere are masked: `secretCredential`,
+ * `x_secret_ref`, `passwordHint`, `stripeApiKeyLive`. (`token` is matched as
+ * a suffix only, so `max_tokens` and `token_type` stay visible.)
+ */
+export const SENSITIVE_PARTS = ['password', 'passwd', 'secret', 'apikey', 'privatekey', 'credential'] as const;
 
 export const SENSITIVE_SUFFIXES = [
   'password',
@@ -122,4 +147,8 @@ export const SENSITIVE_SUFFIXES = [
   'privatekey',
   'creditcard',
   'cardnumber',
+  'accesskey',
+  'secretkey',
+  'subscriptionkey',
+  'signature',
 ] as const;

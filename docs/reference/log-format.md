@@ -58,7 +58,9 @@ interface LogData {
 | `Buffer` / `Uint8Array` | Decoded as UTF-8, then as above |
 | `URLSearchParams` / `FormData` | An object (`FormData` files become `[file name]`) |
 | Streams | `"[stream]"` |
-| Over `maxBodySize` (middleware) | `"[BODY TOO LARGE - n bytes]"` |
+| Over `maxBodySize` (middleware), or over 256 KB in `history.json` | `"[BODY TOO LARGE - n bytes]"` |
+| Over `--max-body` / `maxBodyBytes` (CLI, TUI, `executeRequest`; default 10 MB) | `"[BODY TOO LARGE - over n bytes]"` |
+| Nested more than 100 levels deep (when redacted) | `"[TOO DEEP]"` at that depth |
 | Empty | Omitted |
 
 ## Multi-value headers

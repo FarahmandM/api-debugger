@@ -29,6 +29,7 @@ function addRequestOptions(cmd: Command): Command {
     .option('-t, --timeout <ms>', 'abort after this many milliseconds')
     .option('--raw', 'print only the response body (for piping)')
     .option('--fail', 'exit with code 22 when the status is 400 or above')
+    .option('--max-body <bytes>', 'largest response body to read (default: 10 MB)')
     .option('--dir <path>', 'data directory with environment.json', DEFAULT_DATA_DIR);
 }
 

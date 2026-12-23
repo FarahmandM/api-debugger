@@ -94,8 +94,14 @@ Every request sent from the TUI is added to **History**, newest first, and saved
 - **F8** removes one entry. On the *History* heading, it clears them all.
 
 ::: warning History is stored redacted
-Secrets are masked before history is written to disk. An entry whose URL, headers or body contains `[REDACTED]` can't be re-sent as it is, since the server would receive the placeholder. Press **F4** to save it to a collection, put the real value back (preferably as <code v-pre>{{$env.NAME}}</code>), and send it from there.
+Secrets are masked before history is written to disk, even while <kbd>F9</kbd> shows them on screen. Bodies over 256 KB are replaced with a placeholder. The file is readable by your user only. An entry whose URL, headers or body contains `[REDACTED]` can't be re-sent as it is, since the server would receive the placeholder. Press **F4** to save it to a collection, put the real value back (preferably as <code v-pre>{{$env.NAME}}</code>), and send it from there.
 :::
+
+## Environment variables
+
+Before sending a request that uses <code v-pre>{{$env.NAME}}</code>, the TUI asks, for example *Send environment variable API_TOKEN to api.example.com? [y/N]*. This protects you from collections you didn't write, such as ones in a cloned repository, quietly sending your secrets elsewhere. Press <kbd>y</kbd> to send; the answer is remembered for that request and host until you quit.
+
+In every question, only <kbd>y</kbd> means yes. <kbd>Enter</kbd>, <kbd>n</kbd> and <kbd>Esc</kbd> mean no.
 
 ## Secrets on screen
 

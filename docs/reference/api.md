@@ -16,8 +16,9 @@ The package is ESM-only and ships TypeScript types.
 function executeRequest(input: string | URL | Request, init?: ExecuteOptions): Promise<FetchResult>;
 
 interface ExecuteOptions extends RequestInit {
-  timeout?: number;      // abort after this many ms
-  fetch?: typeof fetch;  // custom fetch implementation
+  timeout?: number;       // abort after this many ms
+  fetch?: typeof fetch;   // custom fetch implementation
+  maxBodyBytes?: number;  // largest response body kept (default 10 MB)
 }
 
 interface FetchResult {
@@ -40,21 +41,25 @@ if (error) console.error('failed:', error.message);
 else console.log(data.response.status, data.response.body);
 ```
 
-Response bodies are parsed as JSON when possible, otherwise kept as text. The result is **not** redacted. Use `redactLog` before showing or storing it.
+Response bodies are parsed as JSON when possible, otherwise kept as text. A body larger than `maxBodyBytes` is not kept: it becomes `"[BODY TOO LARGE - over n bytes]"`. The result is **not** redacted. Use `redactLog` before showing or storing it.
+
+Redirects are followed like `fetch` does, except that when one leads to another origin, every sensitive header (see [redaction](/guide/redaction)) is dropped, not only `Authorization` and `Cookie`. Pass `redirect: 'manual'` to get the 3xx response itself.
 
 ## Redaction
 
 | Function | Description |
 | --- | --- |
-| `redactLog(log)` | Copy of a `LogData` with URL, headers and bodies masked |
-| `redactHeaders(headers)` | Copy of a header map with sensitive headers masked |
-| `redactBody(body)` | Deep copy of a body. Also handles JSON strings and form strings |
-| `redactUrl(url)` | Masks sensitive query parameters |
-| `isSensitiveHeader(name)` | `true` if a header would be masked |
-| `isSensitiveField(name)` | `true` if a body field or query parameter would be masked |
+| `redactLog(log, extra?)` | Copy of a `LogData` with URL, headers, bodies and the error message masked |
+| `redactHeaders(headers, extra?)` | Copy of a header map with sensitive headers masked |
+| `redactBody(body, extra?)` | Deep copy of a body. Also handles JSON strings, form strings and plain text |
+| `redactUrl(url, extra?)` | Masks sensitive query parameters and the password in `user:password@` |
+| `redactSecretsInText(text)` | Masks values that look like well-known secrets (JWTs, `Bearer …`, API keys) |
+| `isSensitiveHeader(name, extra?)` | `true` if a header would be masked |
+| `isSensitiveField(name, extra?)` | `true` if a body field or query parameter would be masked |
 | `containsRedacted(value)` | `true` if a value contains the `[REDACTED]` placeholder |
+| `sanitizeForTerminal(text)` | Shows control characters as text (`\x1b…`) so the text is safe to print |
 
-The lists behind these are exported as `SENSITIVE_HEADERS`, `SENSITIVE_BODY_FIELDS` and `SENSITIVE_SUFFIXES`, and the placeholder as `REDACTED`. See [Secret redaction](/guide/redaction) for the rules.
+`extra` is a list of more names to mask, like the middleware's `redactFields`. The lists behind these are exported as `SENSITIVE_HEADERS`, `SENSITIVE_BODY_FIELDS`, `SENSITIVE_PARTS` and `SENSITIVE_SUFFIXES`, and the placeholder as `REDACTED`. See [Secret redaction](/guide/redaction) for the rules.
 
 ## Output
 
@@ -64,7 +69,7 @@ The lists behind these are exported as `SENSITIVE_HEADERS`, `SENSITIVE_BODY_FIEL
 function formatLog(log: LogData, options?: { verbose?: boolean; redact?: boolean }): string;
 ```
 
-Returns the coloured text the CLI prints. `redact` defaults to `true`.
+Returns the coloured text the CLI prints. `redact` defaults to `true`. Control characters in the logged data are shown as text, so the output is safe to print.
 
 ### Logger
 
@@ -80,13 +85,13 @@ A small wrapper around `formatLog` that writes to `console.log`, or to your `wri
 function report(log: LogData, options: DebugOptions): Promise<void>;
 ```
 
-What the middleware calls for each entry: redact (unless `redact: false`), then send to `logger` or print, then append to `exportJson`. It never throws.
+What the middleware calls for each entry: redact (unless `redact: false`, adding `redactFields`), then send to `logger` or print, then append to `exportJson` (keeping the newest `exportMaxEntries`, default 1000). It never throws: an entry that can't be redacted is dropped with a message on stderr.
 
 ## Log files
 
 | Function | Description |
 | --- | --- |
-| `exportToJson(log, file, maxEntries?)` | Append to a JSON array file. Creates folders, writes atomically, queues concurrent calls. With `maxEntries`, keeps only the newest |
+| `exportToJson(log, file, maxEntries?)` | Append to a JSON array file. Creates folders, writes atomically and owner-only (`0600`), queues concurrent calls. With `maxEntries`, keeps only the newest |
 | `loadHistory(file)` | Read such a file. A missing or invalid file returns `[]` |
 | `saveHistory(logs, file)` | Overwrite the file |
 

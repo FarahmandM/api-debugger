@@ -77,7 +77,7 @@ api-debugger --dir examples/.api-debugger
 
 In the editor, `Tab` / `Shift+Tab` (or `↑ ↓`) move between fields, `Enter` adds a line in the Headers and Body fields, `←/→` on the Method field cycles through common methods, `F2` / `Ctrl+S` saves and `Esc` cancels. Typing a new collection name creates that collection.
 
-Secrets are sent as you typed them but are masked on screen and in `history.json`. Because of that, a history entry with masked values can't be replayed blindly: press `F4` to save it to a collection and fill the secrets back in.
+Secrets are sent as you typed them but are masked on screen and in `history.json` (always, even while `F9` shows them). Because of that, a history entry with masked values can't be replayed blindly: press `F4` to save it to a collection and fill the secrets back in. Before sending a request that uses `{{$env.NAME}}`, the TUI asks whether to send those variables to that host. Files it writes are readable by your user only.
 
 ### Data directory
 
@@ -136,6 +136,7 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 | `-t, --timeout <ms>` | Abort after this many milliseconds |
 | `--raw` | Print only the response body, for piping into `jq` and friends |
 | `--fail` | Exit with code 22 for HTTP status ≥ 400 |
+| `--max-body <bytes>` | Largest response body to read (default 10 MB) |
 | `--dir <path>` | Where to read `environment.json` from (default `.api-debugger`) |
 
 Exit codes: `0` success, `1` network or usage error, `22` HTTP error with `--fail`.
@@ -151,8 +152,10 @@ All integrations accept these options:
 | Option | Default | Description |
 | --- | --- | --- |
 | `redact` | `true` | Mask secrets before logging/exporting |
+| `redactFields` | `[]` | More names to mask, e.g. `['customerRef']` |
 | `verbose` | `false` | Print headers and bodies, not just the status line |
-| `exportJson` | none | Append every exchange to this JSON file |
+| `exportJson` | none | Append every exchange to this JSON file (owner-only) |
+| `exportMaxEntries` | `1000` | Newest entries kept in the `exportJson` file |
 | `logger` | console | `(log: LogData) => void`; receives the redacted log |
 
 Express and Fastify also accept `logErrorsOnly`, `excludePaths` (e.g. `['/health']`, which also matches `/health/live` but not `/healthy`), `logRequestBody`, `logResponseBody` and `maxBodySize` (bytes, default 10 KB). Fastify also accepts `transformLog(log)`, which runs before redaction.

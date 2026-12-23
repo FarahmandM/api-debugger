@@ -16,8 +16,10 @@ Each integration builds a [`LogData`](/reference/log-format) entry per request, 
 | --- | --- | --- | --- |
 | `redact` | `boolean` | `true` | Mask secrets before logging and exporting. See [redaction](/guide/redaction) |
 | `verbose` | `boolean` | `false` | Print headers and bodies, not only the status line |
-| `exportJson` | `string` | none | Append every entry to this JSON array file. Created if missing, safe with concurrent requests |
-| `logger` | `(log: LogData) => void` | console | Your own sink. Receives the already-redacted entry and replaces the console output |
+| `redactFields` | `string[]` | `[]` | More header, field and query parameter names to mask, e.g. `['customerRef']` |
+| `exportJson` | `string` | none | Append every entry to this JSON array file. Created if missing (readable by your user only), safe with concurrent requests |
+| `exportMaxEntries` | `number` | `1000` | Only the newest entries are kept in the `exportJson` file |
+| `logger` | `(log: LogData) => void` | console | Your own sink. Receives the already-redacted entry and replaces the console output. It's your code: where it sends the data is up to you |
 
 ## Server options (Express and Fastify)
 

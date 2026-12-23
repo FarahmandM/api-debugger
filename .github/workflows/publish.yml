@@ -26,6 +26,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # No `registry-url` here: it would write an .npmrc with a placeholder
       # token that npm falls back to when the trusted-publishing exchange

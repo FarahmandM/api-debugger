@@ -52,8 +52,9 @@ const Screen: React.FC = () => {
     if (actions.mode === 'help') return actions.toggleHelp(); // any key closes help
     if (actions.mode === 'confirm') {
       const ch = key.name === 'text' ? key.input.toLowerCase() : '';
-      if (ch === 'y' || key.name === 'return') void actions.answerConfirm(true);
-      else if (ch === 'n' || key.name === 'escape' || key.name === 'f10') void actions.answerConfirm(false);
+      // Only Y confirms; Enter means "No", as the [y/N] prompt says.
+      if (ch === 'y') void actions.answerConfirm(true);
+      else if (ch === 'n' || key.name === 'return' || key.name === 'escape' || key.name === 'f10') void actions.answerConfirm(false);
       return;
     }
 

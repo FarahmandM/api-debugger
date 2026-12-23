@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Text } from 'ink';
+import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { useAppStore, TreeItem } from '../../store/useAppStore.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
 
@@ -26,7 +27,7 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
     const arrow = item.expanded ? '▾' : '▸';
     const label =
       item.type === 'collection'
-        ? `${arrow} ${item.collection.name} (${item.collection.requests.length})`
+        ? `${arrow} ${clean(item.collection.name)} (${item.collection.requests.length})`
         : `${arrow} History (${item.count})`;
     return (
       <Text bold color={item.type === 'collection' ? 'cyanBright' : 'gray'} {...highlight} wrap="truncate-end">
@@ -41,7 +42,7 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
       <Text {...highlight} wrap="truncate-end">
         {'  '}
         <Text color={methodColor(item.request.method)}>{method}</Text>
-        {truncate(item.request.name, width - 9).padEnd(Math.max(0, width - 9))}
+        {truncate(clean(item.request.name), width - 9).padEnd(Math.max(0, width - 9))}
       </Text>
     );
   }
@@ -62,7 +63,7 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
       {'  '}
       <Text color={statusColor(entry.error ? 0 : entry.response.status)}>{status.padEnd(4)}</Text>
       <Text color={methodColor(entry.request.method)}>{entry.request.method.padEnd(7)}</Text>
-      {truncate(target, rest).padEnd(Math.max(0, rest))}
+      {truncate(clean(target), rest).padEnd(Math.max(0, rest))}
       <Text dimColor> {time}</Text>
     </Text>
   );
