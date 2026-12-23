@@ -213,6 +213,27 @@ export function containsPlaceholder(value: unknown): boolean {
   return containsRedacted(text) || text.includes(TOO_DEEP) || text.includes('[Circular]');
 }
 
+/**
+ * Masks the given secret values wherever they appear (also URL-encoded), at
+ * any depth, whatever their field is called. Used for values that are known
+ * to be secret, such as the environment variables a request sent. Values
+ * shorter than 4 characters are ignored: masking every "1" helps nobody.
+ */
+export function redactValues<T>(value: T, secrets: readonly string[]): T {
+  const list = [...new Set(secrets.filter((s) => s.length >= 4))]
+    .flatMap((s) => [s, encodeURIComponent(s)])
+    .sort((a, b) => b.length - a.length);
+  if (!list.length) return value;
+  const inText = (text: string) => list.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+  const walk = (v: unknown, depth: number): unknown => {
+    if (typeof v === 'string') return inText(v);
+    if (!v || typeof v !== 'object' || depth >= MAX_DEPTH) return v;
+    if (Array.isArray(v)) return v.map((item) => walk(item, depth + 1));
+    return Object.fromEntries(Object.entries(v).map(([k, inner]) => [inText(k), walk(inner, depth + 1)]));
+  };
+  return walk(value, 0) as T;
+}
+
 /** True when a value still contains a redaction placeholder (so it cannot be replayed). */
 export function containsRedacted(value: unknown): boolean {
   if (value === undefined || value === null) return false;

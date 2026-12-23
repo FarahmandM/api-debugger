@@ -6,7 +6,7 @@ import { formatLog } from './core/logger.js';
 import { exportToJson } from './core/history.js';
 import { redactLog } from './core/redactor.js';
 import { formatBody } from './core/body.js';
-import { interpolate, loadEnvironment } from './core/environment.js';
+import { envNames, interpolate, loadEnvironment } from './core/environment.js';
 import { DEFAULT_DATA_DIR } from './core/collections.js';
 
 export interface RequestCommandOptions {
@@ -78,9 +78,12 @@ export async function runRequestCommand(
 
   let headers: Record<string, string>;
   let body: string | undefined;
+  let fromFile: string[] = [];
   try {
     headers = parseHeaderLines((opts.header ?? []).map(fill));
     const data = await resolveData(opts.data, io);
+    // Placeholders in a file (-d @file / @-) are filled in too, but you didn't type them.
+    if (data !== undefined && opts.data !== data) fromFile = envNames(data);
     body = data === undefined ? undefined : fill(data);
   } catch (err) {
     io.stderr(`error: ${(err as Error).message}`);
@@ -94,6 +97,15 @@ export async function runRequestCommand(
   } catch {
     io.stderr(`error: invalid URL "${rawUrl}"`);
     return 1;
+  }
+
+  // Say so when environment variables go somewhere you didn't spell out: the
+  // host comes from a {{variable}}, or the placeholders came from a file.
+  const typed = envNames([rawUrl, ...(opts.header ?? []), opts.data && !opts.data.startsWith('@') ? opts.data : ''].join('\n'));
+  const sent = [...new Set([...typed, ...fromFile])].filter((n) => process.env[n] !== undefined);
+  const hostFromVariable = /^[^?#]*\{\{/.test(rawUrl.replace(/\{\{\s*\$env\.[^}]*\}\}/g, ''));
+  if (sent.length && (fromFile.length || hostFromVariable)) {
+    io.stderr(`note: sending environment variable${sent.length > 1 ? 's' : ''} ${sent.join(', ')} to ${new URL(url).origin}`);
   }
 
   const upperMethod = method.toUpperCase();

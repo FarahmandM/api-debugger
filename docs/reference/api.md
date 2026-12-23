@@ -19,6 +19,7 @@ interface ExecuteOptions extends RequestInit {
   timeout?: number;       // abort after this many ms
   fetch?: typeof fetch;   // custom fetch implementation
   maxBodyBytes?: number;  // largest response body kept (default 10 MB)
+  crossOriginRedirects?: 'follow' | 'stop';  // default 'follow'
 }
 
 interface FetchResult {
@@ -43,7 +44,7 @@ else console.log(data.response.status, data.response.body);
 
 Response bodies are parsed as JSON when possible, otherwise kept as text. A body larger than `maxBodyBytes` is not kept: it becomes `"[BODY TOO LARGE - over n bytes]"`. The result is **not** redacted. Use `redactLog` before showing or storing it.
 
-Redirects are followed like `fetch` does, except that when one leads to another origin, every sensitive header (see [redaction](/guide/redaction)) is dropped, not only `Authorization` and `Cookie`. Pass `redirect: 'manual'` to get the 3xx response itself.
+Redirects are followed like `fetch` does, except that when one leads to another origin, every sensitive header (see [redaction](/guide/redaction)) is dropped, not only `Authorization` and `Cookie`. Pass `redirect: 'manual'` to get every 3xx response itself, or `crossOriginRedirects: 'stop'` to follow same-origin redirects only.
 
 ## Redaction
 
@@ -54,6 +55,7 @@ Redirects are followed like `fetch` does, except that when one leads to another 
 | `redactBody(body, extra?)` | Deep copy of a body. Also handles JSON strings, form strings and plain text |
 | `redactUrl(url, extra?)` | Masks sensitive query parameters and the password in `user:password@` |
 | `redactSecretsInText(text)` | Masks values that look like well-known secrets (JWTs, `Bearer …`, API keys) |
+| `redactValues(value, secrets)` | Masks the given secret values (also URL-encoded) anywhere in a value, whatever they're called |
 | `isSensitiveHeader(name, extra?)` | `true` if a header would be masked |
 | `isSensitiveField(name, extra?)` | `true` if a body field or query parameter would be masked |
 | `containsRedacted(value)` | `true` if a value contains the `[REDACTED]` placeholder |
@@ -111,6 +113,7 @@ await store.remove('users-api');
 | `loadEnvironment(dir)` | Read `dir/environment.json` as a `Record<string, string>` (`{}` if missing) |
 | `interpolate(text, vars, env?)` | Fill in <code v-pre>{{name}}</code> and <code v-pre>{{$env.NAME}}</code>. `env` defaults to `process.env` |
 | `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body |
+| `envNames(text)` | Names of the environment variables `interpolate` would read from `text` |
 | `slugify(name)` | The file-safe id used for collection files |
 | `DEFAULT_DATA_DIR` | `'.api-debugger'` |
 

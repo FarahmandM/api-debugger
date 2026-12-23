@@ -24,6 +24,13 @@ export interface ExecuteOptions extends RequestInit {
    * (default: 10 MB).
    */
   maxBodyBytes?: number;
+  /**
+   * What to do when a redirect leads to another origin: `'follow'` (default,
+   * without sensitive headers) or `'stop'`, which returns the 3xx response
+   * instead. The TUI stops for requests that carry environment variables, so
+   * an approved host can't pass them on.
+   */
+  crossOriginRedirects?: 'follow' | 'stop';
 }
 
 /** Placeholder kept instead of a body that exceeded `maxBodyBytes`. */
@@ -60,7 +67,8 @@ async function readResponseBody(response: Response, maxBytes: number): Promise<u
 async function fetchFollowingSafely(
   fetchImpl: typeof fetch,
   url: string,
-  init: RequestInit
+  init: RequestInit,
+  crossOrigin: 'follow' | 'stop' = 'follow'
 ): Promise<Response> {
   let current = url;
   let method = (init.method ?? 'GET').toUpperCase();
@@ -72,9 +80,11 @@ async function fetchFollowingSafely(
     const location = response.headers.get('location');
     if (response.status < 300 || response.status > 399 || response.status === 304 || !location) return response;
     if (hops >= MAX_REDIRECTS) throw new TypeError('fetch failed: too many redirects');
-    await response.body?.cancel().catch(() => undefined);
 
     const next = new URL(location, current);
+    if (crossOrigin === 'stop' && next.origin !== new URL(current).origin) return response;
+    await response.body?.cancel().catch(() => undefined);
+
     if (next.protocol !== 'http:' && next.protocol !== 'https:') {
       throw new TypeError(`fetch failed: refusing to follow a redirect to ${next.protocol}`);
     }
@@ -115,7 +125,13 @@ export async function executeRequest(
   input: RequestInfo | URL,
   init: ExecuteOptions = {}
 ): Promise<FetchResult> {
-  const { timeout, fetch: fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, ...requestInit } = init;
+  const {
+    timeout,
+    fetch: fetchImpl = globalThis.fetch,
+    maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
+    crossOriginRedirects = 'follow',
+    ...requestInit
+  } = init;
   const startTime = performance.now();
 
   const url = input instanceof Request ? input.url : input.toString();
@@ -142,8 +158,8 @@ export async function executeRequest(
       requestInit.body instanceof URLSearchParams || requestInit.body instanceof Uint8Array || requestInit.body instanceof ArrayBuffer;
     const response =
       input instanceof Request || !replayable || (requestInit.redirect && requestInit.redirect !== 'follow')
-        ? await fetchImpl(input, requestInit)
-        : await fetchFollowingSafely(fetchImpl, url, requestInit);
+        ? await fetchImpl(input, crossOriginRedirects === 'stop' && !requestInit.redirect ? { ...requestInit, redirect: 'manual' } : requestInit)
+        : await fetchFollowingSafely(fetchImpl, url, requestInit, crossOriginRedirects);
     status = response.status;
     statusText = response.statusText || getStatusText(response.status);
     resHeaders = normalizeHeaders(response.headers);

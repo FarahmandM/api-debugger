@@ -295,7 +295,7 @@ test('TUI asks before sending environment variables, and Enter means No', async 
     await press('down', 'down', 'down'); // "Uses env"
     await screen(ui, /elsewhere\.test/);
     await press('f2');
-    await screen(ui, /Send environment variable API_DEBUGGER_TEST_SECRET to elsewhere\.test\?/);
+    await screen(ui, /Send environment variable API_DEBUGGER_TEST_SECRET to http:\/\/elsewhere\.test\?/);
     await press('enter');
     await screen(ui, /Send environment variable/, { not: true });
     assert.equal(calls.length, 0, 'Enter declines');

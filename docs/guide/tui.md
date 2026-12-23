@@ -99,7 +99,9 @@ Secrets are masked before history is written to disk, even while <kbd>F9</kbd> s
 
 ## Environment variables
 
-Before sending a request that uses <code v-pre>{{$env.NAME}}</code>, the TUI asks, for example *Send environment variable API_TOKEN to api.example.com? [y/N]*. This protects you from collections you didn't write, such as ones in a cloned repository, quietly sending your secrets elsewhere. Press <kbd>y</kbd> to send; the answer is remembered for that request and host until you quit.
+Before sending a request that uses <code v-pre>{{$env.NAME}}</code>, the TUI asks, for example *Send environment variable API_TOKEN to https://api.example.com? [y/N]*. This protects you from collections you didn't write, such as ones in a cloned repository, quietly sending your secrets elsewhere. Press <kbd>y</kbd> to send. The answer is remembered until you quit, for that request, origin and values; a change to any of them asks again.
+
+Such a request doesn't follow a redirect to another origin (you see the 3xx response and a note instead), and the values are masked on screen and in history wherever they appear.
 
 In every question, only <kbd>y</kbd> means yes. <kbd>Enter</kbd>, <kbd>n</kbd> and <kbd>Esc</kbd> mean no.
 

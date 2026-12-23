@@ -37,6 +37,8 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 | `--dir <path>` | Where `environment.json` lives, for <code v-pre>{{variables}}</code> (default `.api-debugger`) |
 | `-h, --help` | Help for the command |
 
+Placeholders work in `-d @file` and `-d @-` bodies too. When environment variables are sent to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file, the CLI prints a `note:` on stderr naming them and the destination, so a file or `environment.json` from someone else can't send them quietly.
+
 When you send a body without a `Content-Type` header, it is set for you: `application/json` if the body parses as a JSON object or array, otherwise `text/plain;charset=UTF-8`.
 
 ## Examples

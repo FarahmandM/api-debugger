@@ -18,12 +18,24 @@ export async function loadEnvironment(dataDir: string): Promise<Variables> {
   }
 }
 
+const PLACEHOLDER = /\{\{\s*([\w.$-]+)\s*\}\}/g;
+
+/**
+ * Names of the environment variables that `interpolate` would read from
+ * `text` (its `{{$env.NAME}}` placeholders). Uses the same pattern as
+ * `interpolate`, so nothing it fills in can be missed.
+ */
+export function envNames(text: string): string[] {
+  const names = [...text.matchAll(PLACEHOLDER)].map((m) => m[1]).filter((n) => n.startsWith('$env.')).map((n) => n.slice(5));
+  return [...new Set(names)];
+}
+
 /**
  * Replaces `{{name}}` with a variable and `{{$env.NAME}}` with an environment
  * variable. Unknown placeholders are left as they are.
  */
 export function interpolate(text: string, vars: Variables, env: NodeJS.ProcessEnv = process.env): string {
-  return text.replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (match, name: string) => {
+  return text.replace(PLACEHOLDER, (match, name: string) => {
     if (name.startsWith('$env.')) {
       const value = env[name.slice(5)];
       return value === undefined ? match : value;

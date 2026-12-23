@@ -89,6 +89,8 @@ Secrets are sent as you typed them but are masked on screen and in `history.json
 └── history.json         # last 200 exchanges sent from the TUI (redacted)
 ```
 
+⚠️ Collections are saved exactly as you type them, **not redacted**: a token typed into a request is stored in plain text (readable by your user only). Use `{{$env.NAME}}` for secrets; the TUI warns when you save a literal one.
+
 Collections are meant to be committed. You'll usually want `history.json` in your `.gitignore`, along with `environment.json` if it holds anything private. Use `{{$env.API_TOKEN}}` to read secrets from the shell instead of writing them to disk.
 
 A saved request looks like this:

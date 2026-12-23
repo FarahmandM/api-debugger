@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { useAppStore, resultKey, InspectorView, AppState } from '../../store/useAppStore.js';
 import { LogData } from '../../core/types.js';
-import { redactBody, redactHeaders, redactLog, redactUrl } from '../../core/redactor.js';
+import { redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
 import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
@@ -80,7 +80,7 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
       url: redactUrl(shown.url),
       headers: redactHeaders(shown.headers),
       body: redactBody(shown.body),
-      log: shown.log ? redactLog(shown.log) : undefined,
+      log: shown.log ? redactValues(redactLog(shown.log), state.secretValues) : undefined,
     };
   }
 

@@ -69,13 +69,22 @@ Masking never changes the value you pass in: it returns a copy. Circular objects
 
 ## Limits
 
-Redaction is a safety net, not a guarantee. It can't know that a value is secret when neither its name nor its format says so: `"note": "my password is hunter2"`, a token in a URL path (`/reset/3f9c…`) or a custom header like `X-Customer-Ref` are not caught. Add such names with `redactFields`; for anything else, adjust the log in your own `logger`, or in `transformLog` on Fastify.
+Redaction is a safety net, not a guarantee. It masks a value only when its **name** or its **format** gives it away, so these stay visible:
+
+```json
+{ "customerReference": "some-secret-value", "note": "my password is hunter2" }
+```
+
+The same goes for a token in a URL path (`/reset/3f9c…`), a custom header like `X-Customer-Ref`, or a key in a format not on the list above. Add your own names with `redactFields`; for anything else, adjust the log in your own `logger` (or in `transformLog` on Fastify, which sees the raw entry).
 
 ## Storage and security
 
 - **`history.json` is always redacted.** <kbd>F9</kbd> and `--no-redact` only change what's on screen; what's written to disk is masked either way. Bodies over 256 KB are replaced with a placeholder there.
 - **Files are private to you.** `history.json`, collections, `-o` logs and `exportJson` files are written readable by your user only (`0600`), and folders that API Debugger creates are owner-only (`0700`). When the TUI starts, it tightens the data folder and `history.json` that older versions left readable to everyone. (On Windows, files in your user folder are already private.)
-- **Environment variables need your OK.** A collection you didn't write, such as one in a repository you cloned, could use <code v-pre>{{$env.NAME}}</code> to send your secrets to any host. Before the TUI sends a request that uses environment variables, it names them and the host and asks; it remembers your answer until you quit.
+- **Collections are not redacted.** They hold what you typed, so keep secrets out of them with <code v-pre>{{$env.NAME}}</code>. The TUI warns when you save a request with a literal secret.
+- **Environment variables need your OK.** A collection you didn't write, such as one in a repository you cloned, could use <code v-pre>{{$env.NAME}}</code> to send your secrets to any host. Before the TUI sends a request that uses environment variables, it names them and the exact origin (scheme, host and port) and asks. The answer lasts until you quit, for that request, origin, variable names and values: if any of them changes, it asks again.
+- **Environment variables stay where you sent them.** Their values are masked wherever they show up (screen, `history.json`, errors), even under a harmless name like `X-Tenant-Ref` or echoed back by the server. A request that carries them doesn't follow a redirect to another origin, so an approved host can't pass them on: you see the 3xx response instead.
+- **The CLI tells you.** It doesn't ask (you typed the command), but when environment variables go to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file (`-d @file`), it prints a `note:` on stderr naming them and the destination.
 - **Redirects don't leak credentials.** When a redirect leads to another host, every sensitive header (API keys and tokens, not only `Authorization` and `Cookie`) is dropped before following it.
 - **The terminal stays yours.** Escape sequences in URLs, headers and bodies (from a server or, with the middleware, a client) are shown as text like `\x1b]52;…` instead of being run, so they can't change your clipboard or title, clear the screen or fake output. `--raw` keeps the exact bytes when you pipe it to a file or another program.
 - **Large responses are capped.** The CLI and TUI keep at most 10 MB of a response body (`--max-body` changes it). The middleware's `exportJson` file keeps the newest 1000 entries (`exportMaxEntries`).

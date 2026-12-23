@@ -3,7 +3,7 @@ import { Box, Text } from 'ink';
 import { useAppStore } from '../../store/useAppStore.js';
 import { truncate } from '../theme.js';
 
-const TONES = { info: 'white', success: 'green', error: 'red' } as const;
+const TONES = { info: 'white', success: 'green', warning: 'yellow', error: 'red' } as const;
 
 export const StatusBar: React.FC<{ width: number }> = ({ width }) => {
   const mode = useAppStore((s) => s.mode);

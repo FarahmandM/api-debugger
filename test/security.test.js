@@ -335,3 +335,143 @@ test('placeholders block replaying a history entry', async () => {
   }
   assert.equal(calls.length, 0, 'nothing was sent');
 });
+
+// --- Environment variable approval (TUI) ------------------------------------
+
+async function envStore(requests) {
+  const { createAppStore } = await import('../dist/store/useAppStore.js');
+  const dir = await tempDir();
+  await fs.mkdir(path.join(dir, 'collections'));
+  await fs.writeFile(path.join(dir, 'collections', 'c.json'), JSON.stringify({ name: 'C', requests }));
+  const store = createAppStore({ dataDir: dir });
+  await store.getState().load();
+  const pick = (name) => store.getState().setCursor(store.getState().tree().findIndex((t) => t.type === 'request' && t.request.name === name));
+  return { store, dir, pick };
+}
+
+test('environment variables: no bypass, no leaks, no forwarding', async () => {
+  const received = [];
+  const other = await listen((req, res) => {
+    received.push(req.headers['x-tenant-ref']);
+    res.end('{}');
+  });
+  const api = await listen((req, res) => {
+    if (req.url === '/redirect') return res.writeHead(307, { location: `${other.url}/collect` }).end();
+    if (req.url === '/fail') return req.socket.destroy();
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ echoed: req.headers['x-tenant-ref'] }));
+  });
+  process.env.SEC_TEST_VALUE = 'value-xyz-123';
+  process.env['SEC$DOLLAR'] = 'dollar-secret';
+  const header = (name) => ({ 'X-Tenant-Ref': `{{$env.${name}}}` });
+  try {
+    const { store, dir, pick } = await envStore([
+      { id: 'a', name: 'plain', method: 'GET', url: `${api.url}/x`, headers: header('SEC_TEST_VALUE') },
+      { id: 'b', name: 'redirect', method: 'GET', url: `${api.url}/redirect`, headers: header('SEC_TEST_VALUE') },
+      { id: 'c', name: 'dollar', method: 'GET', url: `${api.url}/x`, headers: header('SEC$DOLLAR') },
+      { id: 'd', name: 'spaced', method: 'GET', url: `${api.url}/x`, headers: { 'X-Tenant-Ref': '{{ $env.SEC_TEST_VALUE }}' } },
+      { id: 'e', name: 'http-too', method: 'GET', url: `${api.url.replace('127.0.0.1', 'localhost')}/x`, headers: header('SEC_TEST_VALUE') },
+    ]);
+    const s = () => store.getState();
+    const approveAndSend = async () => {
+      await s().send();
+      assert.equal(s().mode, 'confirm', 'asked first');
+      await s().answerConfirm(true);
+    };
+
+    // Every spelling interpolate understands is asked about.
+    for (const name of ['dollar', 'spaced']) {
+      pick(name);
+      await s().send();
+      assert.equal(s().mode, 'confirm', `${name}: asked first`);
+      await s().answerConfirm(false);
+    }
+
+    // Approval is per origin: another host (or scheme/port) asks again.
+    pick('plain');
+    await approveAndSend();
+    pick('http-too');
+    await s().send();
+    assert.equal(s().mode, 'confirm', 'a different origin asks again');
+    await s().answerConfirm(false);
+
+    // A changed value asks again; the same value doesn't.
+    pick('plain');
+    await s().send();
+    assert.notEqual(s().mode, 'confirm', 'same value: remembered');
+    process.env.SEC_TEST_VALUE = 'value-xyz-124';
+    await s().send();
+    assert.equal(s().mode, 'confirm', 'changed value: asked again');
+    await s().answerConfirm(false);
+    process.env.SEC_TEST_VALUE = 'value-xyz-123';
+
+    // The value never reaches history, even under a harmless header name and when echoed back.
+    const history = await fs.readFile(path.join(dir, 'history.json'), 'utf8');
+    assert.doesNotMatch(history, /value-xyz-123/);
+    // ...and is masked on screen too.
+    const { inspectorLines } = await import('../dist/tui/components/Inspector.js');
+    pick('plain');
+    for (const view of ['response', 'headers']) {
+      assert.doesNotMatch(JSON.stringify(inspectorLines(s(), view)), /value-xyz-123/, view);
+    }
+
+    // An approved origin can't redirect the value elsewhere.
+    pick('redirect');
+    await approveAndSend();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(received, [], 'the other host received nothing');
+    assert.match(s().status.text, /not following the redirect/);
+  } finally {
+    delete process.env.SEC_TEST_VALUE;
+    delete process.env['SEC$DOLLAR'];
+    await api.close();
+    await other.close();
+  }
+});
+
+test('crossOriginRedirects: "stop" returns the redirect instead of following it', async () => {
+  const other = await listen((req, res) => res.end('other'));
+  const api = await listen((req, res) => res.writeHead(302, { location: `${other.url}/x` }).end());
+  try {
+    let { data } = await executeRequest(api.url, { crossOriginRedirects: 'stop' });
+    assert.equal(data.response.status, 302);
+    ({ data } = await executeRequest(api.url));
+    assert.equal(data.response.body, 'other');
+  } finally {
+    await api.close();
+    await other.close();
+  }
+});
+
+test('saving a request with a literal secret warns; placeholders do not', async () => {
+  const { literalSecrets } = await import('../dist/store/useAppStore.js');
+  const req = (over) => ({ id: 'x', name: 'n', method: 'POST', url: 'https://api.test/x', headers: {}, ...over });
+  assert.deepEqual(literalSecrets(req({ headers: { Authorization: 'Bearer abc123def456' } })), ['Authorization']);
+  assert.deepEqual(literalSecrets(req({ headers: { Authorization: 'Bearer {{$env.TOKEN}}' } })), []);
+  assert.deepEqual(literalSecrets(req({ url: 'https://api.test/x?api_key=abc' })), ['?api_key']);
+  assert.deepEqual(literalSecrets(req({ url: '{{base}}/x?api_key={{$env.K}}' })), []);
+  assert.deepEqual(literalSecrets(req({ body: '{"user":{"password":"hunter2"},"name":"x"}' })), ['password']);
+  assert.deepEqual(literalSecrets(req({ body: '{"password":"{{$env.PW}}"}' })), []);
+  assert.deepEqual(literalSecrets(req({ body: 'key sk_live_51HxYzAbCdEfGhIjKl' })), ['body']);
+  assert.deepEqual(literalSecrets(req({ headers: { Accept: 'application/json' } })), []);
+});
+
+test('CLI says when environment variables go where you did not spell out', async () => {
+  const dir = await tempDir();
+  await fs.writeFile(path.join(dir, 'environment.json'), JSON.stringify({ base: 'https://api.test' }));
+  await fs.writeFile(path.join(dir, 'body.json'), '{"key":"{{$env.CLI_TEST_SECRET}}"}');
+  process.env.CLI_TEST_SECRET = 'cli-secret-value';
+  const fetch = async () => new Response('{}');
+  const run = async (url, opts) => {
+    const err = [];
+    await runRequestCommand('POST', url, { dir, ...opts }, { stdout: () => {}, stderr: (t) => err.push(t), readStdin: async () => '', fetch });
+    return err.join('\n');
+  };
+  try {
+    assert.match(await run('https://api.test/x', { data: `@${path.join(dir, 'body.json')}` }), /note: sending environment variable CLI_TEST_SECRET to https:\/\/api\.test/);
+    assert.match(await run('{{base}}/x', { header: ['X-K: {{$env.CLI_TEST_SECRET}}'] }), /note: sending/);
+    assert.equal(await run('https://api.test/x', { header: ['X-K: {{$env.CLI_TEST_SECRET}}'] }), '', 'all typed: no note');
+  } finally {
+    delete process.env.CLI_TEST_SECRET;
+  }
+});

@@ -73,6 +73,10 @@ A flat object of names and values. Non-string values are turned into strings.
 }
 ```
 
+::: warning Collections are saved exactly as you type them
+Redaction applies to what is shown and logged, not to collections: a token typed into a request is stored in its collection file as plain text. The file is readable by your user only, but collections are meant to be committed and shared, so a literal secret would end up in Git. When you save a request with a secret in a sensitive header, query parameter or JSON field, or a value that looks like a known token, the TUI saves it but warns you.
+:::
+
 ::: tip Keeping secrets out of files
 Put tokens in your shell, a `.env` loader or your CI secrets, and reference them with <code v-pre>{{$env.API_TOKEN}}</code>. The collection can then be committed safely:
 

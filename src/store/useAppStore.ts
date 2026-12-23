@@ -1,12 +1,22 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createContext, useContext } from 'react';
 import { createStore, StoreApi, useStore } from 'zustand';
 import { Collection, LogData, SavedRequest } from '../core/types.js';
 import { CollectionStore, DEFAULT_DATA_DIR, newRequestId } from '../core/collections.js';
 import { executeRequest } from '../core/fetcher.js';
 import { exportToJson, loadHistory, saveHistory } from '../core/history.js';
-import { containsPlaceholder, containsRedacted, redactLog } from '../core/redactor.js';
-import { loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
+import {
+  containsPlaceholder,
+  containsRedacted,
+  isSensitiveField,
+  isSensitiveHeader,
+  redactLog,
+  redactSecretsInText,
+  redactUrl,
+  redactValues,
+} from '../core/redactor.js';
+import { envNames, loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
@@ -22,8 +32,46 @@ export const MAX_HISTORY_BODY_BYTES = 256 * 1024;
 
 /** Names of the `{{$env.NAME}}` placeholders in a request. */
 export function envPlaceholders(request: SavedRequest): string[] {
-  const text = [request.url, ...Object.entries(request.headers).flat(), request.body ?? ''].join('\n');
-  return [...new Set([...text.matchAll(/\{\{\s*\$env\.([\w.-]+)\s*\}\}/g)].map((m) => m[1]))];
+  return envNames([request.url, ...Object.entries(request.headers).flat(), request.body ?? ''].join('\n'));
+}
+
+/**
+ * Where a request stores a secret as plain text instead of a placeholder:
+ * sensitive headers, query parameters or JSON fields with a literal value,
+ * and values that look like well-known secrets. Used to warn when saving.
+ */
+export function literalSecrets(request: SavedRequest): string[] {
+  const found: string[] = [];
+  const literal = (v: unknown) => !(typeof v === 'string' && /\{\{[^}]+\}\}/.test(v)) && v !== '' && v !== undefined;
+  for (const [name, value] of Object.entries(request.headers)) {
+    if ((isSensitiveHeader(name) && literal(value)) || redactSecretsInText(value) !== value) found.push(name);
+  }
+  const strip = (t: string) => t.replace(/\{\{[^}]+\}\}/g, '');
+  if (redactUrl(strip(request.url)) !== strip(request.url)) {
+    try {
+      const params = new URL(request.url.replace(/^\{\{[^}]+\}\}/, 'http://x')).searchParams;
+      for (const [k, v] of params) if (isSensitiveField(k) && literal(v)) found.push(`?${k}`);
+    } catch {
+      /* not a URL yet */
+    }
+    if (!found.some((f) => f.startsWith('?')) && redactSecretsInText(strip(request.url)) !== strip(request.url)) found.push('URL');
+  }
+  if (request.body) {
+    const walk = (v: unknown, depth: number) => {
+      if (!v || typeof v !== 'object' || depth > 50) return;
+      for (const [k, inner] of Object.entries(v)) {
+        if (isSensitiveField(k) && literal(inner) && (typeof inner !== 'object' || inner === null)) found.push(k);
+        else walk(inner, depth + 1);
+      }
+    };
+    try {
+      walk(JSON.parse(request.body), 0);
+    } catch {
+      /* not JSON */
+    }
+    if (redactSecretsInText(strip(request.body)) !== strip(request.body) && !found.includes('body')) found.push('body');
+  }
+  return [...new Set(found)];
 }
 
 export type TreeItem =
@@ -49,7 +97,7 @@ export interface EditorState {
 
 export interface StatusMessage {
   text: string;
-  tone: 'info' | 'success' | 'error';
+  tone: 'info' | 'success' | 'warning' | 'error';
 }
 
 export interface AppState {
@@ -70,6 +118,8 @@ export interface AppState {
   status: StatusMessage | null;
   sending: boolean;
   redact: boolean;
+  /** Values of the environment variables sent this session: masked wherever they show up. */
+  secretValues: string[];
 
   load: () => Promise<void>;
   tree: () => TreeItem[];
@@ -163,7 +213,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
     // History is always stored redacted, whatever the screen shows (F9 /
     // --no-redact only change the display), and without huge bodies.
     const recordHistory = async (log: LogData) => {
-      const redacted = redactLog(log);
+      const redacted = redactValues(redactLog(log), get().secretValues);
       const entry: LogData = {
         ...redacted,
         request: { ...redacted.request, body: limitBody(redacted.request.body, MAX_HISTORY_BODY_BYTES) },
@@ -202,6 +252,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       status: null,
       sending: false,
       redact: options.redact ?? true,
+      secretValues: [],
 
       load: async () => {
         // Older versions created these with default (often world-readable) permissions.
@@ -287,6 +338,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let headers: Record<string, string>;
         let body: string | undefined;
         let key: string | undefined;
+        let usesEnv = false;
 
         if (item.type === 'request') {
           const resolved = resolveRequest(item.request, get().vars);
@@ -297,13 +349,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           // {{$env.NAME}} to send your environment's secrets to any host: ask first.
           const names = envPlaceholders(item.request);
           if (names.length) {
+            // Approval is per origin (scheme + host + port): approving
+            // https://api.example.com doesn't approve plain http.
             let host = url;
             try {
-              host = new URL(/^[a-z][a-z\d+\-.]*:\/\//i.test(url) ? url : `http://${url}`).host;
+              host = new URL(/^[a-z][a-z\d+\-.]*:\/\//i.test(url) ? url : `http://${url}`).origin;
             } catch {
               /* show the raw url */
             }
-            const approval = `${key}\n${host}\n${names.join(',')}`;
+            // Tied to the values too (as a hash, so they aren't kept around in
+            // another form): if one changes, you're asked again.
+            const valueHash = createHash('sha256').update(JSON.stringify(names.map((n) => process.env[n] ?? null))).digest('hex');
+            const approval = `${key}\n${host}\n${names.join(',')}\n${valueHash}`;
             if (!approvedEnv.has(approval)) {
               set({
                 mode: 'confirm',
@@ -317,6 +374,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
               });
               return;
             }
+            usesEnv = true;
+            const values = names.map((n) => process.env[n]).filter((v): v is string => !!v);
+            set((s) => ({ secretValues: [...new Set([...s.secretValues, ...values])] }));
           }
         } else if (item.type === 'history') {
           const req = item.entry.request;
@@ -352,6 +412,8 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           body: sendBody,
           fetch: options.fetch,
           timeout: options.timeout ?? 30000,
+          // Environment variables go only to the origin you approved, not wherever it redirects.
+          crossOriginRedirects: usesEnv ? 'stop' : 'follow',
         });
         set((s) => ({
           results: key ? { ...s.results, [key]: data } : s.results,
@@ -361,8 +423,23 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         try {
           await recordHistory(data);
           if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
-          if (error) get().setStatus((get().redact ? redactLog(data).error : undefined) ?? error.message, 'error');
-          else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
+          const location = data.response.headers.location;
+          let stoppedAt: string | undefined;
+          if (usesEnv && location && data.response.status >= 300 && data.response.status < 400) {
+            try {
+              const next = new URL(location, url);
+              if (next.origin !== new URL(url).origin) stoppedAt = next.host;
+            } catch {
+              /* not a usable redirect */
+            }
+          }
+          if (error) {
+            // Masked on screen like everything else, unless secrets are shown (F9).
+            const shown = get().redact ? redactValues(redactLog(data).error ?? error.message, get().secretValues) : error.message;
+            get().setStatus(shown, 'error');
+          } else if (stoppedAt) {
+            get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends environment variables`, 'warning');
+          } else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
         } finally {
           // Only finish once history is saved and the status is set, so a key
           // pressed meanwhile can't be overwritten by this request's result.
@@ -469,7 +546,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
           set((s) => ({ mode: 'browse', editor: null, expanded: { ...s.expanded, [target!.id]: true } }));
           focusItem((t) => t.type === 'request' && t.request.id === requestId && t.collection.id === target!.id);
-          get().setStatus(`Saved "${name}" to ${collectionName}`, 'success');
+          const plain = literalSecrets(request);
+          if (plain.length) {
+            get().setStatus(`Saved, but ${plain.join(', ')} ${plain.length > 1 ? 'are' : 'is'} stored as plain text. Use {{$env.NAME}} for secrets.`, 'warning');
+          } else {
+            get().setStatus(`Saved "${name}" to ${collectionName}`, 'success');
+          }
           return true;
         } catch (err) {
           fail(err);
