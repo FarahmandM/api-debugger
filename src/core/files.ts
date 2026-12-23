@@ -27,13 +27,23 @@ export async function writePrivateFile(filepath: string, content: string): Promi
 /**
  * Tightens existing files and folders to owner-only. Used on the TUI's data
  * directory, which older versions created with the default (often
- * world-readable) permissions. Errors are ignored: on Windows, or for files
- * owned by someone else, there is nothing useful to do.
+ * world-readable) permissions.
+ *
+ * Only the exact paths given are touched (nothing is listed or recursed
+ * into), and only when they are a real file or folder of the expected kind
+ * owned by the current user. Symlinks are skipped, never followed: a
+ * repository could ship `.api-debugger` as a link to somewhere else, and
+ * that target's permissions are not ours to change. Errors are ignored: on
+ * Windows there is nothing useful to do.
  */
 export async function restrictPermissions(entries: { path: string; dir?: boolean }[]): Promise<void> {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
   for (const entry of entries) {
     try {
-      const stat = await fs.stat(entry.path);
+      const stat = await fs.lstat(entry.path);
+      if (stat.isSymbolicLink()) continue;
+      if (entry.dir ? !stat.isDirectory() : !stat.isFile()) continue;
+      if (uid !== undefined && stat.uid !== uid) continue;
       const mode = entry.dir ? PRIVATE_DIR_MODE : PRIVATE_FILE_MODE;
       if ((stat.mode & 0o777) !== mode) await fs.chmod(entry.path, mode);
     } catch {

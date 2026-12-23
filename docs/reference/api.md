@@ -57,6 +57,7 @@ Redirects are followed like `fetch` does, except that when one leads to another 
 | `isSensitiveHeader(name, extra?)` | `true` if a header would be masked |
 | `isSensitiveField(name, extra?)` | `true` if a body field or query parameter would be masked |
 | `containsRedacted(value)` | `true` if a value contains the `[REDACTED]` placeholder |
+| `containsPlaceholder(value)` | `true` if a value contains any placeholder (`[REDACTED]`, `[TOO DEEP]`, `[BODY TOO LARGE - …]`, …), so it can't be re-sent as it is |
 | `sanitizeForTerminal(text)` | Shows control characters as text (`\x1b…`) so the text is safe to print |
 
 `extra` is a list of more names to mask, like the middleware's `redactFields`. The lists behind these are exported as `SENSITIVE_HEADERS`, `SENSITIVE_BODY_FIELDS`, `SENSITIVE_PARTS` and `SENSITIVE_SUFFIXES`, and the placeholder as `REDACTED`. See [Secret redaction](/guide/redaction) for the rules.

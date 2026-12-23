@@ -5,7 +5,7 @@ import { Collection, LogData, SavedRequest } from '../core/types.js';
 import { CollectionStore, DEFAULT_DATA_DIR, newRequestId } from '../core/collections.js';
 import { executeRequest } from '../core/fetcher.js';
 import { exportToJson, loadHistory, saveHistory } from '../core/history.js';
-import { containsRedacted, redactLog } from '../core/redactor.js';
+import { containsPlaceholder, containsRedacted, redactLog } from '../core/redactor.js';
 import { loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
@@ -320,8 +320,13 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           }
         } else if (item.type === 'history') {
           const req = item.entry.request;
+          // Everything that is sent is checked: URL, header names and values, body.
           if (containsRedacted(req.url) || containsRedacted(req.headers) || containsRedacted(req.body)) {
             get().setStatus('This entry has masked secrets. Save it to a collection (F4) and fill them in first.', 'error');
+            return;
+          }
+          if (containsPlaceholder(req.url) || containsPlaceholder(req.headers) || containsPlaceholder(req.body)) {
+            get().setStatus('This entry was trimmed in history (e.g. a large body). Save it to a collection (F4) and fill it in first.', 'error');
             return;
           }
           method = req.method;

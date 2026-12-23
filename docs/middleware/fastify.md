@@ -45,7 +45,13 @@ await app.register(fastifyDebugger, {
 });
 ```
 
-If `transformLog` throws, the error goes to `request.log` and the original entry is logged.
+If `transformLog` throws, or returns something that isn't an entry, the error goes to `request.log` and the original entry is logged.
+
+::: danger transformLog sees unredacted data
+`transformLog` runs **before** redaction, so it receives the real values: `Authorization` headers, cookies, API keys, tokens and full request and response bodies. That's deliberate: fields you add are masked along with the rest when the entry is reported.
+
+But anything the function does **with** the data is not redacted. Don't print the entry, send it to another service or store it from inside `transformLog`. Do that in `logger`, which receives the redacted entry. If you need redacted values inside `transformLog`, call `redactLog(entry)` yourself.
+:::
 
 ## Options
 

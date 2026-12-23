@@ -8,6 +8,7 @@ export {
   isSensitiveHeader,
   isSensitiveField,
   containsRedacted,
+  containsPlaceholder,
   redactSecretsInText,
 } from './core/redactor.js';
 export type { ExtraNames } from './core/redactor.js';

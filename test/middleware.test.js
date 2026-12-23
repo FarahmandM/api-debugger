@@ -165,3 +165,14 @@ test('axios: logs responses, HTTP errors and network errors', async () => {
   assert.equal(network.response.status, 0);
   assert.ok(network.error);
 });
+
+test('fastify: a transformLog that returns nothing keeps the original entry', async () => {
+  const logs = [];
+  const app = fastify({ logger: false });
+  await app.register(fastifyDebugger, { logger: (d) => logs.push(d), transformLog: () => undefined });
+  app.get('/', async () => 'hi');
+  await app.inject({ method: 'GET', url: '/', headers: { authorization: 'Bearer abc123def456' } });
+  await app.close();
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].request.headers.authorization, '[REDACTED]');
+});

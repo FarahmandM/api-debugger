@@ -200,6 +200,19 @@ function redactError(error: string, url: string, extra: ExtraNames): string {
   return redactSecretsInText(out);
 }
 
+/**
+ * True when a value contains any placeholder API Debugger puts in place of
+ * real data: `[REDACTED]`, `[TOO DEEP]`, `[Circular]`, or a whole body
+ * replaced by `[BODY TOO LARGE - ...]`, `[UNSERIALIZABLE BODY]` or
+ * `[stream]`. Such a value can't be sent again as it is.
+ */
+export function containsPlaceholder(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string' && /^\[(?:BODY TOO LARGE - [^\]]*|UNSERIALIZABLE BODY|stream)\]$/.test(value)) return true;
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return containsRedacted(text) || text.includes(TOO_DEEP) || text.includes('[Circular]');
+}
+
 /** True when a value still contains a redaction placeholder (so it cannot be replayed). */
 export function containsRedacted(value: unknown): boolean {
   if (value === undefined || value === null) return false;

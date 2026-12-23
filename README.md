@@ -158,7 +158,7 @@ All integrations accept these options:
 | `exportMaxEntries` | `1000` | Newest entries kept in the `exportJson` file |
 | `logger` | console | `(log: LogData) => void`; receives the redacted log |
 
-Express and Fastify also accept `logErrorsOnly`, `excludePaths` (e.g. `['/health']`, which also matches `/health/live` but not `/healthy`), `logRequestBody`, `logResponseBody` and `maxBodySize` (bytes, default 10 KB). Fastify also accepts `transformLog(log)`, which runs before redaction.
+Express and Fastify also accept `logErrorsOnly`, `excludePaths` (e.g. `['/health']`, which also matches `/health/live` but not `/healthy`), `logRequestBody`, `logResponseBody` and `maxBodySize` (bytes, default 10 KB). Fastify also accepts `transformLog(log)`, which runs before redaction. ⚠️ It receives **unredacted** data (real tokens, cookies and bodies): use it to reshape the entry, not to send it anywhere. Your `logger` gets the redacted entry.
 
 ### Express
 

@@ -7,7 +7,15 @@ import { report } from '../core/report.js';
 import { isExcluded, ServerDebugOptions } from './shared.js';
 
 export interface FastifyDebugOptions extends ServerDebugOptions {
-  /** Modify (or enrich) a log entry before it is redacted and reported. */
+  /**
+   * Modify (or enrich) a log entry before it is redacted and reported.
+   *
+   * ⚠️ It receives the **unredacted** entry: real `Authorization` headers,
+   * cookies, tokens and full bodies. Running before redaction means fields you
+   * add are masked too, but whatever this function does with the data itself
+   * (log it, send it somewhere) is not redacted. Return a new entry; if it
+   * throws or returns something that isn't an entry, the original is used.
+   */
   transformLog?: (data: LogData) => LogData | Promise<LogData>;
 }
 
@@ -76,7 +84,12 @@ const fastifyDebuggerPlugin: FastifyPluginCallback<FastifyDebugOptions> = (
 
     if (options.transformLog) {
       try {
-        data = await options.transformLog(data);
+        const transformed = await options.transformLog(data);
+        if (transformed && typeof transformed === 'object' && transformed.request && transformed.response) {
+          data = transformed;
+        } else {
+          request.log.warn('api-debugger transformLog did not return a log entry; using the original');
+        }
       } catch (err) {
         request.log.error({ err }, 'api-debugger transformLog failed');
       }

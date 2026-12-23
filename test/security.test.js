@@ -290,3 +290,48 @@ test('middleware export files keep only the newest entries (default 1000)', asyn
     server.close();
   }
 });
+
+test('restrictPermissions never follows symlinks', { skip: !posix }, async () => {
+  const dir = await tempDir();
+  const target = path.join(dir, 'shared');
+  await fs.mkdir(target);
+  await fs.chmod(target, 0o755);
+  const targetFile = path.join(dir, 'shared.txt');
+  await fs.writeFile(targetFile, 'x');
+  await fs.chmod(targetFile, 0o644);
+  await fs.symlink(target, path.join(dir, 'link-dir'));
+  await fs.symlink(targetFile, path.join(dir, 'link-file'));
+
+  await restrictPermissions([{ path: path.join(dir, 'link-dir'), dir: true }, { path: path.join(dir, 'link-file') }]);
+  assert.equal(await modeOf(target), 0o755, 'linked folder untouched');
+  assert.equal(await modeOf(targetFile), 0o644, 'linked file untouched');
+
+  // and a path of the wrong kind is left alone
+  await restrictPermissions([{ path: targetFile, dir: true }]);
+  assert.equal(await modeOf(targetFile), 0o644);
+});
+
+test('placeholders block replaying a history entry', async () => {
+  const { containsPlaceholder } = await import('../dist/index.js');
+  assert.equal(containsPlaceholder('[BODY TOO LARGE - 999 bytes]'), true);
+  assert.equal(containsPlaceholder({ a: { b: '[TOO DEEP]' } }), true);
+  assert.equal(containsPlaceholder('x=%5BREDACTED%5D'), true);
+  assert.equal(containsPlaceholder('[stream]'), true);
+  assert.equal(containsPlaceholder('a normal [stream] mention'), false);
+  assert.equal(containsPlaceholder({ name: 'Ada' }), false);
+
+  const { createAppStore } = await import('../dist/store/useAppStore.js');
+  const dir = await tempDir();
+  const entry = (body) => log({ request: { method: 'POST', url: 'http://h.test/x', body } });
+  await fs.writeFile(path.join(dir, 'history.json'), JSON.stringify([entry('[BODY TOO LARGE - 999 bytes]'), entry({ deep: '[TOO DEEP]' })]));
+  const calls = [];
+  const store = createAppStore({ dataDir: dir, fetch: async (...a) => (calls.push(a), new Response('ok')) });
+  await store.getState().load();
+  const tree = store.getState().tree();
+  for (const index of [0, 1]) {
+    store.getState().setCursor(tree.findIndex((t) => t.type === 'history' && t.index === index));
+    await store.getState().send();
+    assert.match(store.getState().status.text, /trimmed in history/);
+  }
+  assert.equal(calls.length, 0, 'nothing was sent');
+});
