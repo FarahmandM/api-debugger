@@ -313,3 +313,57 @@ test('TUI asks before sending environment variables, and Enter means No', async 
     ui.unmount();
   }
 });
+
+test('TUI never shows a secret on screen while masking is on', async () => {
+  process.env.API_DEBUGGER_FRAME_SECRET = 'env-secret-777';
+  let release;
+  const held = new Promise((r) => (release = r));
+  const fetchImpl = async (url, init) => {
+    await held; // keep "Sending…" on screen
+    const sent = Object.fromEntries(new Headers(init.headers));
+    if (String(url).includes('/fail')) throw new TypeError(`fetch failed for ${url}`);
+    return new Response(JSON.stringify({ echo: sent, url: String(url), note: 'Your key is env-secret-777' }), {
+      headers: { 'content-type': 'application/json', 'x-echo': sent['x-tenant-ref'] ?? '' },
+    });
+  };
+  const { ui, press, store } = await setup({
+    fetchImpl,
+    extraRequests: [
+      {
+        id: 'r3',
+        name: 'Secrets everywhere',
+        method: 'POST',
+        url: 'http://api.test/x?api_key={{$env.API_DEBUGGER_FRAME_SECRET}}',
+        headers: { 'X-Tenant-Ref': '{{$env.API_DEBUGGER_FRAME_SECRET}}', Authorization: 'Bearer lit-secret-888' },
+        body: '{"password":"lit-secret-999","ref":"{{$env.API_DEBUGGER_FRAME_SECRET}}"}',
+      },
+      { id: 'r4', name: 'Failing', method: 'GET', url: 'http://api.test/fail?api_key={{$env.API_DEBUGGER_FRAME_SECRET}}', headers: {} },
+    ],
+  });
+  try {
+    await press('down', 'down', 'down'); // "Secrets everywhere"
+    await screen(ui, /Secrets everywhere/);
+    await press('f2', 'y');
+    await screen(ui, /Sending POST/);
+    release();
+    await until(() => !store.getState().sending && store.getState().history.length === 1);
+    for (const view of ['f3', 'f3', 'f3']) await press(view); // every Inspector tab
+    await press('end', 'f3', 'f3', 'f3'); // the history entry, every tab
+    await press('f4'); // the editor, opened from history
+    await screen(ui, /Edit request|New request/);
+    await press('esc');
+    await screen(ui, /Edit request|New request/, { not: true });
+    await press('home', 'down', 'down', 'down', 'down', 'f2', 'y'); // "Failing"
+    await until(() => !store.getState().sending && store.getState().history.length === 2);
+    await screen(ui, /fetch failed/);
+
+    const seen = ui.frames.map((f) => f.replace(/\x1b\[[0-9;]*m/g, '')).join('\n');
+    for (const secret of ['env-secret-777', 'lit-secret-888', 'lit-secret-999']) {
+      assert.doesNotMatch(seen, new RegExp(secret), `${secret} appeared on screen`);
+    }
+    assert.match(seen, /Sending POST/, 'the sending state was captured');
+  } finally {
+    delete process.env.API_DEBUGGER_FRAME_SECRET;
+    ui.unmount();
+  }
+});

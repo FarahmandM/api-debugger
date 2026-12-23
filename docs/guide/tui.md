@@ -107,4 +107,4 @@ In every question, only <kbd>y</kbd> means yes. <kbd>Enter</kbd>, <kbd>n</kbd> a
 
 ## Secrets on screen
 
-**F9** switches masking on and off for the session, and the title bar shows the current state. Masking only changes what you see: requests always go out with the real values. See [Secret redaction](./redaction) for the rules.
+**F9** switches masking on and off for the session, and the title bar shows the current state. Masking only changes what you see: requests always go out with the real values. While masking is on, every view masks secrets: the Inspector tabs, the history list, and the status bar (including *Sending …* and error messages). The exception is the editor (**F4**): it shows a saved request exactly as it is stored, so you can edit it. Placeholders appear as <code v-pre>{{$env.NAME}}</code>, never their values, but a token typed directly into a collection is visible there. That's one more reason to keep tokens in environment variables. See [Secret redaction](./redaction) for the rules.

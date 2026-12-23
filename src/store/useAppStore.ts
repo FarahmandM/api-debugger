@@ -405,7 +405,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         if (!/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) url = `http://${url}`;
         const sendBody = method === 'GET' || method === 'HEAD' ? undefined : body || undefined;
 
-        set({ sending: true, status: { text: `Sending ${method} ${url}…`, tone: 'info' } });
+        // The URL is fully resolved here ({{$env.*}} filled in): mask it like the Inspector does.
+        const shownUrl = get().redact ? redactValues(redactUrl(url), get().secretValues) : url;
+        set({ sending: true, status: { text: `Sending ${method} ${shownUrl}…`, tone: 'info' } });
         const { data, error } = await executeRequest(url, {
           method,
           headers,
