@@ -4,7 +4,7 @@ import { sanitizeForTerminal } from './core/sanitize.js';
 import { parseHeaderLines } from './core/headers.js';
 import { formatLog } from './core/logger.js';
 import { exportToJson } from './core/history.js';
-import { redactLog } from './core/redactor.js';
+import { redactLog, redactValues } from './core/redactor.js';
 import { formatBody } from './core/body.js';
 import { envNames, interpolate, loadEnvironment } from './core/environment.js';
 import { DEFAULT_DATA_DIR } from './core/collections.js';
@@ -25,6 +25,8 @@ export interface RequestCommandOptions {
 export interface CommandIO {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Writes bytes unchanged (`--raw` into a file or pipe). */
+  writeBytes?: (bytes: Uint8Array) => void;
   readStdin: () => Promise<string>;
   fetch?: typeof fetch;
   /** True when stdout is a terminal: `--raw` output then has its control characters escaped. */
@@ -34,6 +36,7 @@ export interface CommandIO {
 const defaultIO: CommandIO = {
   stdout: (t) => process.stdout.write(t + '\n'),
   stderr: (t) => process.stderr.write(t + '\n'),
+  writeBytes: (bytes) => process.stdout.write(bytes),
   readStdin: async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -49,8 +52,6 @@ async function resolveData(data: string | undefined, io: CommandIO): Promise<str
   if (data.startsWith('@') && data.length > 1) return fs.readFile(data.slice(1), 'utf8');
   return data;
 }
-
-const isTooLarge = (body: unknown) => typeof body === 'string' && /^\[BODY TOO LARGE - over \d+ bytes\]$/.test(body);
 
 function looksLikeJson(text: string): boolean {
   try {
@@ -125,32 +126,44 @@ export async function runRequestCommand(
     return 1;
   }
 
-  const { data, error } = await executeRequest(url, {
+  const { data, error, rawBody, tooLarge } = await executeRequest(url, {
     method: upperMethod,
     headers,
     body,
     timeout,
     fetch: io.fetch,
     maxBodyBytes,
+    // As in the TUI: environment variables go to the host you named, not wherever it redirects.
+    crossOriginRedirects: sent.length ? 'stop' : 'follow',
   });
+
+  const location = data.response.headers.location;
+  if (sent.length && location && data.response.status >= 300 && data.response.status < 400 && data.response.status !== 304) {
+    io.stderr(`note: not following the redirect to another origin, because this request sends environment variables`);
+  }
+  // Environment values are masked by value, whatever header or field they are in.
+  const envValues = sent.map((n) => process.env[n] ?? '');
+  const mask = (log: typeof data) => (redact ? redactValues(redactLog(log), envValues) : log);
 
   if (opts.raw) {
     if (error) {
-      io.stderr(`error: ${sanitizeForTerminal(error.message)}`);
-    } else if (isTooLarge(data.response.body)) {
+      io.stderr(`error: ${sanitizeForTerminal(mask(data).error ?? error.message)}`);
+    } else if (tooLarge) {
       io.stderr('error: the response body is larger than --max-body allows');
       return 1;
     } else {
-      const text = formatBody(data.response.body);
-      io.stdout(io.isTTY ? sanitizeForTerminal(text) : text);
+      // On a terminal: readable. In a pipe or file: the exact bytes.
+      if (io.isTTY) io.stdout(sanitizeForTerminal(formatBody(data.response.body)));
+      else if (io.writeBytes) io.writeBytes(rawBody ?? new Uint8Array());
+      else io.stdout(Buffer.from(rawBody ?? []).toString('utf8'));
     }
   } else {
-    io.stdout(formatLog(data, { verbose: opts.verbose ?? false, redact }));
+    io.stdout(formatLog(mask(data), { verbose: opts.verbose ?? false, redact: false }));
   }
 
   if (opts.output) {
     try {
-      await exportToJson(redact ? redactLog(data) : data, opts.output);
+      await exportToJson(mask(data), opts.output);
     } catch (err) {
       io.stderr(`error: could not write ${opts.output}: ${(err as Error).message}`);
       return 1;

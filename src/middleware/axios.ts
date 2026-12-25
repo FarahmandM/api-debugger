@@ -8,31 +8,22 @@ import { report } from '../core/report.js';
 const START = Symbol('apiDebuggerStart');
 type TimedConfig = InternalAxiosRequestConfig & { [START]?: number };
 
-function buildUrl(config: InternalAxiosRequestConfig): string {
-  const url = config.url ?? '';
-  let full = url;
-  if (config.baseURL && !/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) {
-    full = `${config.baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+/** The URL axios really requests: baseURL, params and custom serializers included. */
+function buildUrl(axios: AxiosInstance, config: InternalAxiosRequestConfig): string {
+  try {
+    return axios.getUri(config);
+  } catch {
+    return config.url ?? '';
   }
-  if (config.params && typeof config.params === 'object') {
-    const search = new URLSearchParams();
-    for (const [k, v] of Object.entries(config.params as Record<string, unknown>)) {
-      if (v === undefined || v === null) continue;
-      search.append(k, String(v));
-    }
-    const qs = search.toString();
-    if (qs) full += (full.includes('?') ? '&' : '?') + qs;
-  }
-  return full;
 }
 
-function toLog(config: TimedConfig, response?: AxiosResponse, error?: AxiosError): LogData {
+function toLog(axios: AxiosInstance, config: TimedConfig, response?: AxiosResponse, error?: AxiosError): LogData {
   const start = config[START] ?? performance.now();
   const status = response?.status ?? 0;
   const data: LogData = {
     request: {
       method: (config.method ?? 'GET').toUpperCase(),
-      url: buildUrl(config),
+      url: buildUrl(axios, config),
       headers: normalizeHeaders(config.headers),
       body: toLoggableBody(config.data),
     },
@@ -65,12 +56,12 @@ export function createDebugAxios(axiosInstance: AxiosInstance, options: DebugOpt
 
   axiosInstance.interceptors.response.use(
     async (response: AxiosResponse) => {
-      await report(toLog(response.config as TimedConfig, response), options);
+      await report(toLog(axiosInstance, response.config as TimedConfig, response), options);
       return response;
     },
     async (error: AxiosError) => {
       if (error?.config) {
-        await report(toLog(error.config as TimedConfig, error.response, error), options);
+        await report(toLog(axiosInstance, error.config as TimedConfig, error.response, error), options);
       }
       return Promise.reject(error);
     }

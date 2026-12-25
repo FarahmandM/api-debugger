@@ -22,7 +22,8 @@ export async function report(data: LogData, options: DebugOptions): Promise<void
 
   try {
     if (options.logger) {
-      options.logger(finalData);
+      // An async logger's rejection must not become an unhandled one in the app.
+      await options.logger(finalData);
     } else {
       new Logger(options.verbose ?? false).log(finalData, false);
     }

@@ -137,6 +137,8 @@ export interface AppState {
   toggleHelp: () => void;
   setStatus: (text: string, tone?: StatusMessage['tone']) => void;
   send: () => Promise<void>;
+  /** Aborts the request in progress, if any. */
+  cancelSend: () => void;
   openEditor: () => void;
   newRequest: () => void;
   cancelEditor: () => void;
@@ -212,23 +214,27 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
     // History is always stored redacted, whatever the screen shows (F9 /
     // --no-redact only change the display), and without huge bodies.
-    const recordHistory = async (log: LogData) => {
+    const recordHistory = async (log: LogData): Promise<Error | undefined> => {
       const redacted = redactValues(redactLog(log), get().secretValues);
       const entry: LogData = {
         ...redacted,
         request: { ...redacted.request, body: limitBody(redacted.request.body, MAX_HISTORY_BODY_BYTES) },
         response: { ...redacted.response, body: limitBody(redacted.response.body, MAX_HISTORY_BODY_BYTES) },
       };
+      // Keep the selection on the same history entry: the new one shifts them all down.
+      const onHistory = get().selected()?.type === 'history';
       set((s) => ({ history: [entry, ...s.history].slice(0, MAX_HISTORY) }));
+      if (onHistory) set({ cursor: Math.min(get().cursor + 1, get().tree().length - 1) });
       try {
         await exportToJson(entry, historyFile, MAX_HISTORY);
       } catch (err) {
-        fail(err);
+        return err as Error;
       }
     };
 
     // Requests the user allowed to send environment variables, this session only.
     const approvedEnv = new Set<string>();
+    let inFlight: AbortController | undefined;
 
     const focusItem = (predicate: (item: TreeItem) => boolean) => {
       const index = get().tree().findIndex(predicate);
@@ -267,6 +273,10 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           loadEnvironment(dataDir),
         ]);
         set({ collections, history: [...stored].reverse(), vars, cursor: 0 });
+        const { unreadable } = collectionsStore;
+        if (unreadable.length) {
+          get().setStatus(`Not valid collection files, left unchanged: ${unreadable.join(', ')}`, 'warning');
+        }
       },
 
       tree: () => buildTree(get()),
@@ -344,6 +354,10 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           const resolved = resolveRequest(item.request, get().vars);
           ({ method, url, headers, body } = resolved);
           key = resultKey(item.collection.id, item.request.id);
+          if (containsRedacted(url) || containsRedacted(headers) || containsRedacted(body)) {
+            get().setStatus('This request still contains [REDACTED]. Press F4 and fill in the real value or a {{variable}}.', 'error');
+            return;
+          }
 
           // A collection from someone else (e.g. a cloned repository) could use
           // {{$env.NAME}} to send your environment's secrets to any host: ask first.
@@ -408,7 +422,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         // The URL is fully resolved here ({{$env.*}} filled in): mask it like the Inspector does.
         const shownUrl = get().redact ? redactValues(redactUrl(url), get().secretValues) : url;
         set({ sending: true, status: { text: `Sending ${method} ${shownUrl}…`, tone: 'info' } });
+        inFlight = new AbortController();
         const { data, error } = await executeRequest(url, {
+          signal: inFlight.signal,
           method,
           headers,
           body: sendBody,
@@ -423,8 +439,10 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           scroll: 0,
         }));
         try {
-          await recordHistory(data);
-          if (item.type === 'history') focusItem((t) => t.type === 'history' && t.index === 0);
+          const current = get().selected();
+          const stillThere = item.type === 'history' && current?.type === 'history' && current.entry === item.entry;
+          const historyError = await recordHistory(data);
+          if (stillThere) focusItem((t) => t.type === 'history' && t.index === 0);
           const location = data.response.headers.location;
           let stoppedAt: string | undefined;
           if (usesEnv && location && data.response.status >= 300 && data.response.status < 400) {
@@ -441,13 +459,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             get().setStatus(shown, 'error');
           } else if (stoppedAt) {
             get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends environment variables`, 'warning');
+          } else if (historyError) {
+            get().setStatus(`${data.response.status}, but history was not saved: ${historyError.message}`, 'warning');
           } else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
         } finally {
           // Only finish once history is saved and the status is set, so a key
           // pressed meanwhile can't be overwritten by this request's result.
+          inFlight = undefined;
           set({ sending: false });
         }
       },
+
+      cancelSend: () => inFlight?.abort(new Error('Request cancelled')),
 
       openEditor: () => {
         const item = get().selected();
@@ -529,14 +552,6 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             ...(values.body.trim() ? { body: values.body } : {}),
           };
 
-          // Moving between collections: remove from the old one first.
-          if (editor.target && editor.target.collectionId !== target.id) {
-            const old = get().collections.find((c) => c.id === editor.target!.collectionId);
-            if (old) {
-              await persistCollection({ ...old, requests: old.requests.filter((r) => r.id !== requestId) });
-            }
-          }
-
           const fresh = get().collections.find((c) => c.id === target!.id) ?? target;
           const exists = fresh.requests.some((r) => r.id === requestId);
           await persistCollection({
@@ -545,6 +560,14 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
               ? fresh.requests.map((r) => (r.id === requestId ? request : r))
               : [...fresh.requests, request],
           });
+
+          // Moving between collections: remove the old copy only once the new one is saved.
+          if (editor.target && editor.target.collectionId !== target.id) {
+            const old = get().collections.find((c) => c.id === editor.target!.collectionId);
+            if (old) {
+              await persistCollection({ ...old, requests: old.requests.filter((r) => r.id !== requestId) });
+            }
+          }
 
           set((s) => ({ mode: 'browse', editor: null, expanded: { ...s.expanded, [target!.id]: true } }));
           focusItem((t) => t.type === 'request' && t.request.id === requestId && t.collection.id === target!.id);

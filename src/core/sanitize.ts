@@ -13,7 +13,8 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2
  * being executed.
  */
 export function sanitizeForTerminal(text: string): string {
-  return text.replace(CONTROL, (ch) => {
+  // CRLF is an ordinary line ending; a lone CR could overwrite the line.
+  return text.replace(/\r\n/g, '\n').replace(CONTROL, (ch) => {
     const code = ch.charCodeAt(0);
     return code > 0xff ? `\\u${code.toString(16).padStart(4, '0')}` : `\\x${code.toString(16).padStart(2, '0')}`;
   });

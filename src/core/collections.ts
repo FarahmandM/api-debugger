@@ -38,12 +38,26 @@ function sanitizeRequest(raw: Partial<SavedRequest>): SavedRequest {
   };
 }
 
+const isObject = (value: unknown): value is object => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** Copy-pasted requests can share an id; editing or deleting one would then hit both. */
+function withUniqueIds(requests: SavedRequest[]): SavedRequest[] {
+  const seen = new Set<string>();
+  return requests.map((request) => {
+    const id = seen.has(request.id) ? newRequestId() : request.id;
+    seen.add(id);
+    return { ...request, id };
+  });
+}
+
 /**
  * Stores collections as plain, diff-friendly JSON files:
  * `<dataDir>/collections/<collection-id>.json`.
  */
 export class CollectionStore {
   readonly dir: string;
+  /** Files the last `list()` could not read as a collection. They are left untouched. */
+  unreadable: string[] = [];
 
   constructor(dataDir: string = DEFAULT_DATA_DIR) {
     this.dir = path.join(dataDir, 'collections');
@@ -61,6 +75,7 @@ export class CollectionStore {
       return [];
     }
     const collections: Collection[] = [];
+    this.unreadable = [];
     const ids = names
       .filter((n) => n.endsWith('.json'))
       .map((n) => n.slice(0, -'.json'.length))
@@ -71,10 +86,11 @@ export class CollectionStore {
         collections.push({
           id,
           name: typeof raw.name === 'string' && raw.name ? raw.name : id,
-          requests: Array.isArray(raw.requests) ? raw.requests.map(sanitizeRequest) : [],
+          requests: Array.isArray(raw.requests) ? withUniqueIds(raw.requests.filter(isObject).map(sanitizeRequest)) : [],
         });
       } catch {
         // Skip unreadable files rather than refusing to start.
+        this.unreadable.push(`${id}.json`);
       }
     }
     return collections;
@@ -91,7 +107,9 @@ export class CollectionStore {
 
   /** Creates a collection with a unique id derived from its name. */
   async create(name: string): Promise<Collection> {
-    const existing = new Set((await this.list()).map((c) => c.id));
+    // By file name, so an unreadable collection file is never overwritten.
+    const files = await fs.readdir(this.dir).catch(() => [] as string[]);
+    const existing = new Set(files.map((n) => n.toLowerCase().replace(/\.json$/, '')));
     const base = slugify(name);
     let id = base;
     for (let i = 2; existing.has(id); i++) id = `${base}-${i}`;

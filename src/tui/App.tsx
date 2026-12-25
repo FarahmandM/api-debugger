@@ -58,6 +58,8 @@ const Screen: React.FC = () => {
       return;
     }
 
+    if (key.name === 'escape' && actions.sending) return actions.cancelSend();
+
     let name: string = key.name;
     if (key.name === 'text' && !key.ctrl) name = DIGIT_KEYS[key.input] ?? LETTER_KEYS[key.input] ?? 'text';
 

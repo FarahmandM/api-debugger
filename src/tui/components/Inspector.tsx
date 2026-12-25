@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Box, Text } from 'ink';
 import { useAppStore, resultKey, InspectorView, AppState } from '../../store/useAppStore.js';
 import { LogData } from '../../core/types.js';
@@ -84,12 +84,14 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     };
   }
 
-  const lines: Line[] = [];
+  let lines: Line[] = [];
   const log = shown.log;
 
   if (view === 'request') {
     lines.push({ text: 'Headers', bold: true, color: 'cyan' }, ...headerLines(shown.headers), { text: '' });
-    lines.push({ text: 'Body', bold: true, color: 'cyan' }, ...bodyLines(shown.body));
+    // concat, not push(...): a big body has more lines than a call can have arguments.
+    lines.push({ text: 'Body', bold: true, color: 'cyan' });
+    lines = lines.concat(bodyLines(shown.body));
   } else if (!log) {
     lines.push({ text: 'Not sent yet. Press F2 to send.', dim: true });
   } else if (view === 'response') {
@@ -99,7 +101,11 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
       lines.push({ text: clean(`${log.response.status} ${log.response.statusText}`), color: statusColor(log.response.status), bold: true });
     }
     lines.push({ text: `${log.duration}ms · ${new Date(log.timestamp).toLocaleString()}`, dim: true }, { text: '' });
-    if (!log.error) lines.push(...bodyLines(log.response.body));
+    if (!log.error) lines = lines.concat(bodyLines(log.response.body));
+    else if (log.response.body !== undefined) {
+      lines.push({ text: `Received before the failure (status ${log.response.status}):`, dim: true });
+      lines = lines.concat(bodyLines(log.response.body));
+    }
   } else {
     lines.push({ text: 'Response headers', bold: true, color: 'cyan' }, ...headerLines(log.response.headers));
     if (log.request.headers && Object.keys(log.request.headers).length) {
@@ -119,7 +125,11 @@ const TABS: { id: InspectorView; label: string }[] = [
 export const Inspector: React.FC<{ width: number; height: number }> = ({ width, height }) => {
   const state = useAppStore((s) => s);
   const { view, scroll } = state;
-  const { title, lines } = inspectorLines(state, view);
+  // Formatting and masking a large body is slow: not on every scroll or status change.
+  const { title, lines } = useMemo(
+    () => inspectorLines(state, view),
+    [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results]
+  );
 
   const headerRows = title ? 3 : 0;
   const bodyHeight = Math.max(1, height - headerRows);

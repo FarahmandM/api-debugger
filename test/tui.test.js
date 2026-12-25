@@ -218,6 +218,7 @@ test('TUI edits, cancels, and deletes with confirmation', async () => {
     await until(async () => 'X-New' in ((await readJson(file))?.requests?.[0]?.headers ?? {}));
     let saved = await readJson(file);
     assert.deepEqual(saved.requests[0].headers, { authorization: 'Bearer s3cret', 'X-New': 'yes' });
+    await screen(ui, /Saved/); // the file is written just before the editor closes
 
     await press('f8');
     await screen(ui, /Delete request "List users"\? \[y\/N\]/);

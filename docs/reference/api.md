@@ -25,10 +25,12 @@ interface ExecuteOptions extends RequestInit {
 interface FetchResult {
   data: LogData;
   error?: Error;
+  rawBody?: Uint8Array;   // the exact bytes received
+  tooLarge?: boolean;     // the body exceeded maxBodyBytes
 }
 ```
 
-Sends a request with `fetch` and returns a [`LogData`](./log-format) entry. **It never throws.** Network errors, timeouts and aborts come back as `error`, with `data.response.status` set to `0` and `data.error` set to the message.
+Sends a request with `fetch` and returns a [`LogData`](./log-format) entry. **It never throws.** Network errors, timeouts and aborts come back as `error`, with `data.response.status` set to `0` and `data.error` set to the message. If the connection fails after the status arrived, you get the real status, the part of the body that was received, and an `error`.
 
 ```ts
 const { data, error } = await executeRequest('https://api.example.com/users', {
@@ -42,7 +44,7 @@ if (error) console.error('failed:', error.message);
 else console.log(data.response.status, data.response.body);
 ```
 
-Response bodies are parsed as JSON when possible, otherwise kept as text. A body larger than `maxBodyBytes` is not kept: it becomes `"[BODY TOO LARGE - over n bytes]"`. The result is **not** redacted. Use `redactLog` before showing or storing it.
+Response bodies are decoded with the charset the server declares, then parsed as JSON when possible, otherwise kept as text. Integers too large for a JavaScript number are kept exactly (as `JSON.rawJSON` values, which `JSON.stringify` prints unchanged). Binary data becomes `"[BINARY - n bytes]"`; use `rawBody` for the bytes. A body larger than `maxBodyBytes` is not kept: it becomes `"[BODY TOO LARGE - over n bytes]"`. The result is **not** redacted. Use `redactLog` before showing or storing it.
 
 Redirects are followed like `fetch` does, except that when one leads to another origin, every sensitive header (see [redaction](/guide/redaction)) is dropped, not only `Authorization` and `Cookie`. Pass `redirect: 'manual'` to get every 3xx response itself, or `crossOriginRedirects: 'stop'` to follow same-origin redirects only.
 

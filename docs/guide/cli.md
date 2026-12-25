@@ -39,6 +39,8 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 
 Placeholders work in `-d @file` and `-d @-` bodies too. When environment variables are sent to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file, the CLI prints a `note:` on stderr naming them and the destination, so a file or `environment.json` from someone else can't send them quietly.
 
+A request that sends environment variables doesn't follow a redirect to another origin (including `http://` to `https://`): you get the 3xx response and a note, so use the final URL.
+
 When you send a body without a `Content-Type` header, it is set for you: `application/json` if the body parses as a JSON object or array, otherwise `text/plain;charset=UTF-8`.
 
 ## Examples

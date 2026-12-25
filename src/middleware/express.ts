@@ -40,11 +40,35 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
       }
     };
 
+    // Bodies sent with res.write(): the pieces, up to maxBodySize.
+    let chunks: Buffer[] = [];
+    let written = 0;
+    const loggedResponseBody = () => {
+      if (captured) return limitBody(responseBody, maxBodySize);
+      if (written > maxBodySize) return `[BODY TOO LARGE - ${written} bytes]`;
+      return written > 0 ? limitBody(toLoggableBody(Buffer.concat(chunks)), maxBodySize) : undefined;
+    };
+
     if (logResponseBody) {
       const originalJson = res.json.bind(res);
       const originalSend = res.send.bind(res);
+      const originalWrite = res.write.bind(res) as (...args: unknown[]) => boolean;
       const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response;
 
+      const collect = (chunk: unknown, encoding: unknown) => {
+        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array)) return;
+        const bytes = typeof chunk === 'string'
+          ? Buffer.from(chunk, typeof encoding === 'string' && Buffer.isEncoding(encoding) ? encoding : 'utf8')
+          : Buffer.from(chunk);
+        written += bytes.length;
+        if (written <= maxBodySize) chunks.push(bytes);
+        else chunks = [];
+      };
+
+      res.write = ((...args: unknown[]): boolean => {
+        if (!captured) collect(args[0], args[1]);
+        return originalWrite(...args);
+      }) as Response['write'];
       res.json = (body?: unknown): Response => {
         capture(body);
         return originalJson(body);
@@ -54,8 +78,7 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
         return originalSend(body);
       };
       res.end = ((...args: unknown[]): Response => {
-        const chunk = args[0];
-        if (chunk !== undefined && typeof chunk !== 'function') capture(chunk);
+        if (!captured) collect(args[0], args[1]);
         return originalEnd(...args);
       }) as Response['end'];
     }
@@ -77,7 +100,7 @@ export function expressDebugger(options: ExpressDebugOptions = {}): RequestHandl
           status: res.statusCode,
           statusText: res.statusMessage || getStatusText(res.statusCode),
           headers: normalizeHeaders(res.getHeaders()),
-          body: captured ? limitBody(responseBody, maxBodySize) : undefined,
+          body: loggedResponseBody(),
         },
         duration: Math.round(performance.now() - startTime),
         timestamp: new Date().toISOString(),

@@ -9,6 +9,7 @@ const ROWS: [string, string][] = [
   ['←', 'Collapse / go to the parent folder / back to the tree'],
   ['F1  ?', 'This help'],
   ['F2  s', 'Send the selected request (or re-send a history entry)'],
+  ['Esc', 'Cancel the request being sent'],
   ['F3  v', 'Cycle Inspector tabs: Request → Response → Headers'],
   ['F4  e', 'Edit the request (on history: save it to a collection)'],
   ['F7  n', 'New request'],

@@ -64,6 +64,7 @@ program
 
     const app = render(<App store={store} />, { exitOnCtrlC: true });
     await app.waitUntilExit();
+    store.getState().cancelSend(); // a pending request would keep the process alive
     restore();
   });
 
@@ -78,5 +79,11 @@ for (const method of HTTP_METHODS) {
 addRequestOptions(
   program.command('request <method> <url>').description('send a request with any method')
 ).action((method: string, url: string, opts: RequestCommandOptions) => run(method, url, opts));
+
+// `api-debugger get ... --raw | head` closes the pipe early; that isn't an error.
+process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EPIPE') process.exit(0);
+  throw err;
+});
 
 await program.parseAsync();

@@ -58,8 +58,11 @@ The library functions take the same list as their last argument, e.g. `redactLog
 | Headers | `Authorization: [REDACTED]` |
 | JSON bodies, at any depth, including arrays | `{"user":{"password":"[REDACTED]"}}` |
 | JSON sent as a string | `'{"token":"[REDACTED]"}'` |
+| JSON lines, event streams and cut-off JSON | `data: {"token":"[REDACTED]"}` |
+| XML, multipart forms, GraphQL arguments | `<password>[REDACTED]</password>` |
+| Nested names | `user[token]=…`, `auth.password=…` |
 | Form bodies (`a=1&b=2`) | `user=ada&password=%5BREDACTED%5D` |
-| URL query strings | `/search?q=x&api_key=%5BREDACTED%5D` |
+| URL query strings and fragments, also in headers like `Location` | `/search?q=x&api_key=%5BREDACTED%5D` |
 | URL passwords | `https://ada:%5BREDACTED%5D@host/` |
 | Plain text, anywhere | `Your API key is [REDACTED]` |
 
@@ -84,9 +87,10 @@ The same goes for a token in a URL path (`/reset/3f9c…`), a custom header like
 - **Collections are not redacted.** They hold what you typed, so keep secrets out of them with <code v-pre>{{$env.NAME}}</code>. The TUI warns when you save a request with a literal secret.
 - **Environment variables need your OK.** A collection you didn't write, such as one in a repository you cloned, could use <code v-pre>{{$env.NAME}}</code> to send your secrets to any host. Before the TUI sends a request that uses environment variables, it names them and the exact origin (scheme, host and port) and asks. The answer lasts until you quit, for that request, origin, variable names and values: if any of them changes, it asks again.
 - **Environment variables stay where you sent them.** Their values are masked wherever they show up (screen, `history.json`, errors), even under a harmless name like `X-Tenant-Ref` or echoed back by the server. A request that carries them doesn't follow a redirect to another origin, so an approved host can't pass them on: you see the 3xx response instead.
-- **The CLI tells you.** It doesn't ask (you typed the command), but when environment variables go to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file (`-d @file`), it prints a `note:` on stderr naming them and the destination.
+- **The CLI tells you.** It masks the values and stops at redirects to another origin in the same way. It doesn't ask first (you typed the command), but when environment variables go to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file (`-d @file`), it prints a `note:` on stderr naming them and the destination.
 - **Redirects don't leak credentials.** When a redirect leads to another host, every sensitive header (API keys and tokens, not only `Authorization` and `Cookie`) is dropped before following it.
 - **The terminal stays yours.** Escape sequences in URLs, headers and bodies (from a server or, with the middleware, a client) are shown as text like `\x1b]52;…` instead of being run, so they can't change your clipboard or title, clear the screen or fake output. `--raw` keeps the exact bytes when you pipe it to a file or another program.
+- **Your files aren't overwritten.** `-o` and `exportJson` refuse a file that isn't a JSON log, and a collection file that can't be read is left as it is (the TUI names it when it starts).
 - **Large responses are capped.** The CLI and TUI keep at most 10 MB of a response body (`--max-body` changes it). The middleware's `exportJson` file keeps the newest 1000 entries (`exportMaxEntries`).
 
 Your `logger` and `exportJson` file receive the logged data, redacted unless you set `redact: false`. The logger is your own code, so where it sends the data is up to you. Treat log files like any other file that may contain personal data.

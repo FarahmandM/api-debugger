@@ -56,6 +56,8 @@ Some terminals, laptops and tmux setups capture F-keys. The digits work instead,
 
 A counter such as `1-24/80` appears next to the tabs when the content is longer than the pane. Focus the Inspector with **Tab** and scroll with the arrows or <kbd>PgUp</kbd>/<kbd>PgDn</kbd>.
 
+<kbd>Esc</kbd> cancels a request while it is being sent.
+
 ## Editing requests
 
 **F4** opens the editor for the selected request, and **F7** opens it for a new one.

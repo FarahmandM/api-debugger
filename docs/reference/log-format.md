@@ -57,6 +57,7 @@ interface LogData {
 | Other text | The string |
 | `Buffer` / `Uint8Array` | Decoded as UTF-8, then as above |
 | `URLSearchParams` / `FormData` | An object (`FormData` files become `[file name]`) |
+| Binary data | `"[BINARY - n bytes]"` |
 | Streams | `"[stream]"` |
 | Over `maxBodySize` (middleware), or over 256 KB in `history.json` | `"[BODY TOO LARGE - n bytes]"` |
 | Over `--max-body` / `maxBodyBytes` (CLI, TUI, `executeRequest`; default 10 MB) | `"[BODY TOO LARGE - over n bytes]"` |

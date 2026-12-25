@@ -1,6 +1,6 @@
 import { LogData } from './types.js';
 import { normalizeHeaders } from './headers.js';
-import { parseMaybeJson, toLoggableBody } from './body.js';
+import { decodeBytes, parseMaybeJson, toLoggableBody } from './body.js';
 import { getStatusText } from './status.js';
 import { isSensitiveHeader } from './redactor.js';
 
@@ -11,6 +11,10 @@ const MAX_REDIRECTS = 20;
 export interface FetchResult {
   data: LogData;
   error?: Error;
+  /** The response body exactly as received (after content decoding). Missing when it was too large or never arrived. */
+  rawBody?: Uint8Array;
+  /** The body exceeded `maxBodyBytes` and was not kept. */
+  tooLarge?: boolean;
 }
 
 export interface ExecuteOptions extends RequestInit {
@@ -36,26 +40,49 @@ export interface ExecuteOptions extends RequestInit {
 /** Placeholder kept instead of a body that exceeded `maxBodyBytes`. */
 export const tooLargeBody = (maxBytes: number) => `[BODY TOO LARGE - over ${maxBytes} bytes]`;
 
-async function readResponseBody(response: Response, maxBytes: number): Promise<unknown> {
+interface ReadBody {
+  body: unknown;
+  raw?: Uint8Array;
+  tooLarge?: boolean;
+  /** The connection was cut or timed out before the body was complete. */
+  error?: unknown;
+}
+
+async function readResponseBody(response: Response, maxBytes: number): Promise<ReadBody> {
+  if (!response.body) return { body: undefined, raw: new Uint8Array() };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let error: unknown;
   try {
-    if (!response.body) return parseMaybeJson(await response.text());
     const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        return tooLargeBody(maxBytes);
+        return { body: tooLargeBody(maxBytes), tooLarge: true };
       }
       chunks.push(value);
     }
-    return parseMaybeJson(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    return undefined;
+  } catch (err) {
+    error = err ?? new Error('response body failed');
   }
+  const raw = Buffer.concat(chunks);
+  return { body: decodeResponse(raw, response.headers.get('content-type') ?? ''), raw, ...(error ? { error } : {}) };
+}
+
+/** Decodes a body using the charset the server declared; unlabelled binary data becomes a placeholder. */
+function decodeResponse(raw: Uint8Array, contentType: string): unknown {
+  const charset = /charset\s*=\s*"?([\w.:-]+)/i.exec(contentType)?.[1];
+  if (charset || /^text\/|json|xml|javascript/i.test(contentType)) {
+    try {
+      return parseMaybeJson(new TextDecoder(charset ?? 'utf-8').decode(raw));
+    } catch {
+      /* unknown charset */
+    }
+  }
+  return decodeBytes(raw);
 }
 
 /**
@@ -119,7 +146,7 @@ function describeError(err: unknown): Error {
 /**
  * Executes an HTTP request and returns structured debug data. Never throws:
  * network failures are reported through `error` (and `data.error`) with a
- * response status of 0.
+ * response status of 0, or the real status when only the body failed.
  */
 export async function executeRequest(
   input: RequestInfo | URL,
@@ -140,7 +167,8 @@ export async function executeRequest(
   const reqBody = toLoggableBody(requestInit.body);
 
   if (timeout && timeout > 0) {
-    const timeoutSignal = AbortSignal.timeout(timeout);
+    // Longer than timers support (about 24 days) is as good as no timeout.
+    const timeoutSignal = AbortSignal.timeout(Math.min(Math.ceil(timeout), 2 ** 31 - 1));
     requestInit.signal = requestInit.signal
       ? AbortSignal.any([requestInit.signal, timeoutSignal])
       : timeoutSignal;
@@ -151,6 +179,8 @@ export async function executeRequest(
   let statusText = getStatusText(0);
   let resHeaders: Record<string, string> = {};
   let resBody: unknown;
+  let rawBody: Uint8Array | undefined;
+  let tooLarge: boolean | undefined;
 
   try {
     // Bodies that can only be read once (streams) can't be re-sent after a redirect.
@@ -163,7 +193,14 @@ export async function executeRequest(
     status = response.status;
     statusText = response.statusText || getStatusText(response.status);
     resHeaders = normalizeHeaders(response.headers);
-    resBody = method === 'HEAD' ? undefined : await readResponseBody(response, maxBodyBytes);
+    if (method !== 'HEAD') {
+      const read = await readResponseBody(response, maxBodyBytes);
+      resBody = read.body;
+      rawBody = read.raw;
+      tooLarge = read.tooLarge;
+      // The status arrived but the body didn't: that's a failure, not an empty response.
+      if (read.error) error = describeError(read.error);
+    }
   } catch (err) {
     error = describeError(err);
   }
@@ -176,5 +213,5 @@ export async function executeRequest(
   };
   if (error) data.error = error.message;
 
-  return { data, error };
+  return { data, error, ...(rawBody ? { rawBody } : {}), ...(tooLarge ? { tooLarge } : {}) };
 }

@@ -18,7 +18,7 @@ export interface DebugOptions {
    * It is your code: whatever it does with the data (print it, send it to a
    * logging service) is up to you.
    */
-  logger?: (data: LogData) => void;
+  logger?: (data: LogData) => void | Promise<void>;
 }
 
 export interface LogRequest {
@@ -42,7 +42,7 @@ export interface LogData {
   duration: number;
   /** ISO-8601 timestamp of when the exchange finished. */
   timestamp: string;
-  /** Set when the request failed before a response arrived. */
+  /** Set when the request failed, or its response was cut off. */
   error?: string;
 }
 
