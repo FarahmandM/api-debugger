@@ -69,6 +69,7 @@ The editor's **Auth** field adds the right header or parameter when the request 
 | <code v-pre>basic ada:{{password}}</code> | `Authorization: Basic …`, encoded for you |
 | <code v-pre>apikey X-Api-Key: {{key}}</code> | The header `X-Api-Key` |
 | <code v-pre>apikey ?api_key={{key}}</code> | The query parameter `api_key` |
+| <code v-pre>oauth2 {{auth}}/token {{id}}:{{$env.SECRET}}</code> | A token it gets first, see [below](#oauth-2) |
 | `none` | Nothing, even if the collection has an `auth` |
 
 To use one for every request, add it to the collection's file. Requests with their own `auth` keep theirs:
@@ -82,6 +83,24 @@ To use one for every request, add it to the collection's file. Requests with the
 ```
 
 A header you write yourself wins over `auth`. Its secret parts are masked wherever they show up, and it's dropped when a redirect leads to another origin. Requests from history or an imported curl command start with `none` in such a collection, because they may go to another host.
+
+### OAuth 2
+
+For APIs that use the *client credentials* grant (an ID and a secret, no user signing in):
+
+```
+oauth2 https://auth.example.com/token my-app:{{$env.CLIENT_SECRET}} read write audience=https://api.example.com
+```
+
+That's the token URL, `<client id>:<client secret>`, and then, if the server needs them, scopes and an `audience=` or `resource=`. Put values with spaces in a variable.
+
+The token is requested when the first request needs it, sent as `Authorization: Bearer …`, and renewed shortly before it expires or after the API answers with a 401. It's kept in memory only and masked everywhere. <kbd>K</kbd> or switching the environment forgets it.
+
+- The token URL must use https, except on this machine and private networks. Redirects from it aren't followed.
+- With an environment variable, you're asked to approve both hosts: the one that gets the secret, and the one that gets the token.
+- *Copy as cURL* writes `$ACCESS_TOKEN` in place of the token.
+
+Logging in through the browser isn't supported. Get the token elsewhere and use `bearer` for those APIs.
 
 ## Cookies
 

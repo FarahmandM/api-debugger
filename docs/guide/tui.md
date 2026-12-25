@@ -42,7 +42,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F8</kbd> <kbd>d</kbd> <kbd>Del</kbd> | Delete the request, collection or history entry |
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
 | <kbd>E</kbd> | Switch [environment](./collections#environments) |
-| <kbd>K</kbd> | Clear the [cookies](./collections#cookies) that responses set |
+| <kbd>K</kbd> | Clear the [cookies](./collections#cookies) that responses set, and OAuth tokens |
 | <kbd>F10</kbd> <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
 
 ::: tip No function keys?

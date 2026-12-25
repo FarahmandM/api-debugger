@@ -22,7 +22,7 @@ const ROWS: [string, string][] = [
   ['F8  d  Del', 'Delete the request, collection or history entry'],
   ['F9  r', 'Show or mask secrets'],
   ['E', 'Switch environment (environments/*.json)'],
-  ['K', 'Clear the cookies that responses set'],
+  ['K', 'Clear cookies and OAuth tokens'],
   ['F10 q  Ctrl+C', 'Quit'],
 ];
 

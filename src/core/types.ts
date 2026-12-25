@@ -61,7 +61,9 @@ export interface SavedRequest {
   headers: Record<string, string>;
   /**
    * `bearer <token>`, `basic <user>:<password>`, `apikey <Header>: <value>`,
-   * `apikey ?<parameter>=<value>`, or `none` to not use the collection's.
+   * `apikey ?<parameter>=<value>`,
+   * `oauth2 <token URL> <client id>:<client secret> [scope…] [audience=…]`
+   * (client credentials), or `none` to not use the collection's.
    */
   auth?: string;
   body?: string;

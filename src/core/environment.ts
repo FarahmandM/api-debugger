@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SavedRequest } from './types.js';
+import { TokenRequest } from './oauth.js';
 import { addQuery, applyAuth, isPlaceholder } from './auth.js';
 
 export type Variables = Record<string, string>;
@@ -81,6 +82,8 @@ export interface ResolvedRequest extends SavedRequest {
   authSecrets: string[];
   /** The header its `auth` was sent in, if any. */
   authHeader?: string;
+  /** With `oauth2`: get a token with this (`TokenStore`) and send it as `Authorization: Bearer <token>`. */
+  tokenRequest?: TokenRequest;
 }
 
 /**
@@ -99,6 +102,7 @@ export function resolveRequest(request: SavedRequest, vars: Variables, env?: Nod
     headers.push(auth.header);
     authHeader = auth.header[0];
   }
+  const tokenRequest = headers.some(([k]) => k.toLowerCase() === 'authorization') ? undefined : auth?.token;
   return {
     ...request,
     url,
@@ -106,5 +110,6 @@ export function resolveRequest(request: SavedRequest, vars: Variables, env?: Nod
     ...(request.body !== undefined ? { body: fill(request.body) } : {}),
     authSecrets: auth?.secrets.filter((s) => s && !isPlaceholder(s)) ?? [],
     ...(authHeader ? { authHeader } : {}),
+    ...(tokenRequest ? { tokenRequest } : {}),
   };
 }

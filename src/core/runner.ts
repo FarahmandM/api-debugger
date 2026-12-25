@@ -6,7 +6,8 @@ import { buildFormData, formFiles, FormPart, resolveForm } from './form.js';
 import { CheckResult, checksStatus, readSaved, runChecks } from './checks.js';
 import { envPlaceholders } from './secrets.js';
 import { executeRequest } from './fetcher.js';
-import { withCollectionAuth } from './auth.js';
+import { parseAuth, withCollectionAuth } from './auth.js';
+import { TokenStore } from './oauth.js';
 import { CookieJar } from './cookies.js';
 import { containsRedacted, redactLog, redactValues } from './redactor.js';
 
@@ -64,6 +65,18 @@ async function isInside(folder: string, file: string): Promise<boolean> {
   return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+/** Where an `oauth2` auth gets its token, which is another place that secrets go to. */
+export function tokenOriginOf(request: SavedRequest, vars: Variables, env?: NodeJS.ProcessEnv): string | undefined {
+  try {
+    const auth = request.auth ? parseAuth(request.auth) : undefined;
+    if (auth?.type !== 'oauth2') return undefined;
+    const url = interpolate(auth.url, vars, env);
+    return originOf(url) ?? url;
+  } catch {
+    return undefined; // an invalid auth is reported when it's sent
+  }
+}
+
 const usedEnv = (request: SavedRequest) => envPlaceholders(request).filter((name) => process.env[name] !== undefined);
 const uploads = (request: SavedRequest, vars: Variables) =>
   request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars)) : [];
@@ -81,7 +94,8 @@ async function blocked(items: RunItem[], vars: Variables, options: RunOptions): 
   for (const { request } of items) {
     // Without environment variables: this is shown.
     const origin = originOf(interpolate(request.url, vars, {})) ?? request.url;
-    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(env, name, origin);
+    const tokenOrigin = tokenOriginOf(request, vars, {});
+    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(env, name, tokenOrigin && tokenOrigin !== origin ? `${tokenOrigin} and ${origin}` : origin);
     let paths: string[] = [];
     try {
       paths = uploads(request, vars);
@@ -120,6 +134,7 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   const problems = await blocked(items, fileVars, options);
   if (problems.length) throw new RunBlockedError(problems);
 
+  const tokens = new TokenStore();
   let vars = { ...fileVars };
   const secrets = new Set<string>();
   const results: RunResult[] = [];
@@ -130,7 +145,7 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
     for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
     const result: RunResult = { ...item, ok: false, checks: [], secretValues: [] };
     try {
-      const log = await send(request, vars, fileVars, envUsed.length > 0, { ...options, cookies }, (values) => values.forEach((v) => secrets.add(v)));
+      const log = await send(request, vars, fileVars, envUsed.length > 0, { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
       for (const value of cookies?.secrets() ?? []) secrets.add(value);
       result.log = log;
       if (log.error) throw new Error(redactLog(log).error);
@@ -157,8 +172,8 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   return results;
 }
 
-async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions, addSecrets: (values: string[]) => void): Promise<LogData> {
-  const { method, url: rawUrl, headers, body, authSecrets, authHeader } = resolveRequest(request, vars);
+async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions, tokens: TokenStore, addSecrets: (values: string[]) => void): Promise<LogData> {
+  const { method, url: rawUrl, headers, body, authSecrets, authHeader, tokenRequest } = resolveRequest(request, vars);
   addSecrets(authSecrets);
   if (!request.url.trim()) throw new Error('this request has no URL');
   if (containsRedacted([rawUrl, headers, body, request.form, request.auth, authSecrets])) {
@@ -178,10 +193,18 @@ async function send(request: SavedRequest, vars: Variables, fileVars: Variables,
   if ((usesEnv || files.length) && originOf(url) !== originOf(interpolate(request.url, fileVars))) {
     throw new Error('not sent: its host comes from a response, and it sends environment variables or files');
   }
+  if (tokenOriginOf(request, vars) !== tokenOriginOf(request, fileVars)) {
+    throw new Error('not sent: the OAuth token URL comes from a response');
+  }
   if (files.join('\n') !== uploads(request, fileVars).join('\n')) {
     throw new Error('not sent: the file to upload comes from a response');
   }
 
+  if (tokenRequest) {
+    const token = await tokens.get(tokenRequest, { fetch: options.fetch, timeout: options.timeout });
+    addSecrets([token]);
+    headers.Authorization = `Bearer ${token}`;
+  }
   const { data } = await executeRequest(url, {
     method,
     headers: parts ? withoutContentType(headers) : headers,
@@ -193,6 +216,8 @@ async function send(request: SavedRequest, vars: Variables, fileVars: Variables,
     sensitiveHeaders: authHeader ? [authHeader] : [],
     crossOriginRedirects: usesEnv || files.length ? 'stop' : 'follow',
   });
+  // Revoked or expired early: the next request gets a new one.
+  if (tokenRequest && data.response.status === 401) tokens.forget(tokenRequest);
   return data;
 }
 

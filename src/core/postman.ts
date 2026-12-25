@@ -220,6 +220,12 @@ class CollectionReader {
       const key = (get('key') || 'X-Api-Key').replace(/[\s:=]+/g, '-');
       return get('in') === 'query' ? `apikey ?${key}=${need(get('value'), 'api_key')}` : `apikey ${key}: ${need(get('value'), 'api_key')}`;
     }
+    if (type === 'oauth2' && get('grant_type') === 'client_credentials') {
+      const word = (value: string) => value.replace(/\s+/g, '');
+      return ['oauth2', need(word(get('accessTokenUrl')), 'token_url'), `${need(word(get('clientId')), 'client_id')}:${need(word(get('clientSecret')), 'client_secret')}`, get('scope'), get('audience') && `audience=${word(get('audience'))}`]
+        .filter(Boolean)
+        .join(' ');
+    }
     this.note(`"${type}" authorization is not supported`, name);
     return undefined;
   }

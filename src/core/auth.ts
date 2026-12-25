@@ -1,15 +1,19 @@
 import { SavedRequest, Collection, REDACTED } from './types.js';
+import { redactUrl } from './redactor.js';
+import { TokenRequest, tokenSecrets } from './oauth.js';
 
 /** A request's `auth`, taken apart. Its parts can hold placeholders. */
 export type Auth =
   | { type: 'none' }
   | { type: 'bearer'; token: string }
   | { type: 'basic'; user: string; password: string }
-  | { type: 'apikey'; in: 'header' | 'query'; name: string; value: string };
+  | { type: 'apikey'; in: 'header' | 'query'; name: string; value: string }
+  | ({ type: 'oauth2' } & TokenRequest);
 
 /**
  * Parses `bearer <token>`, `basic <user>:<password>`, `apikey <Header>: <value>`,
- * `apikey ?<parameter>=<value>` or `none`.
+ * `apikey ?<parameter>=<value>`, `none`, or
+ * `oauth2 <token URL> <client id>:<client secret> [scope…] [audience=…]`.
  */
 export function parseAuth(text: string): Auth {
   const line = text.trim();
@@ -27,13 +31,31 @@ export function parseAuth(text: string): Auth {
     const header = /^([^:\s]+):\s*(\S[\s\S]*)$/.exec(rest);
     if (header) return { type: 'apikey', in: 'header', name: header[1], value: header[2] };
   }
-  throw new Error('Invalid auth. Use "bearer <token>", "basic <user>:<password>", "apikey <Header>: <value>", "apikey ?<parameter>=<value>" or "none"');
+  if (kind === 'oauth2') {
+    // Spaces separate the parts, but may also be inside a placeholder.
+    const [url, client = '', ...more] = rest.replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, '{{$1}}').split(/\s+/);
+    const at = client.indexOf(':');
+    if (at < 1 || at === client.length - 1) {
+      throw new Error('Invalid auth. Use "oauth2 <token URL> <client id>:<client secret>", then any scopes and "audience=<value>"');
+    }
+    const option = (name: string) => more.find((w) => w.startsWith(`${name}=`))?.slice(name.length + 1);
+    const scope = more.filter((w) => !/^(?:audience|resource)=/.test(w)).join(' ');
+    const audience = option('audience');
+    const resource = option('resource');
+    return {
+      type: 'oauth2', url, clientId: client.slice(0, at), clientSecret: client.slice(at + 1),
+      ...(scope ? { scope } : {}), ...(audience ? { audience } : {}), ...(resource ? { resource } : {}),
+    };
+  }
+  throw new Error('Invalid auth. Use "bearer <token>", "basic <user>:<password>", "apikey <Header>: <value>", "apikey ?<parameter>=<value>", "oauth2 <token URL> <client id>:<client secret>" or "none"');
 }
 
 /** What an `auth` adds to a request once its placeholders are filled in. */
 export interface AppliedAuth {
   header?: [name: string, value: string];
   query?: [name: string, value: string];
+  /** Get a token with this first, and send it as `Authorization: Bearer`. */
+  token?: TokenRequest;
   /** Its secret parts, to be masked wherever they show up. */
   secrets: string[];
 }
@@ -55,6 +77,12 @@ export function applyAuth(text: string, fill: (text: string) => string): Applied
     case 'apikey': {
       const value = fill(auth.value);
       return { [auth.in]: [auth.name, value], secrets: [value] };
+    }
+    case 'oauth2': {
+      const { type: _, ...parts } = auth;
+      const token = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, fill(v)])) as unknown as TokenRequest;
+      // An unfilled secret isn't one, nor is its encoded form.
+      return { token, secrets: isPlaceholder(token.clientSecret) ? [] : tokenSecrets(token) };
     }
   }
 }
@@ -88,6 +116,11 @@ export function describeAuth(text: string): string {
         return `basic ${auth.user}:${mask(auth.password)}`;
       case 'apikey':
         return auth.in === 'query' ? `apikey ?${auth.name}=${mask(auth.value)}` : `apikey ${auth.name}: ${mask(auth.value)}`;
+      case 'oauth2':
+        return [
+          'oauth2', auth.url.includes('{{') ? auth.url : redactUrl(auth.url), `${auth.clientId}:${mask(auth.clientSecret)}`,
+          auth.scope, auth.audience && `audience=${auth.audience}`, auth.resource && `resource=${auth.resource}`,
+        ].filter(Boolean).join(' ');
     }
   } catch {
     return REDACTED;

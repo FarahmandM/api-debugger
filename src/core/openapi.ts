@@ -171,6 +171,21 @@ class Reader {
     const scheme = this.resolve(own(schemes, name));
     if (!isObject(scheme)) return undefined;
     const kind = text(scheme.type).toLowerCase();
+    if (kind === 'oauth2') {
+      const flow = this.root.swagger !== undefined ? (scheme.flow === 'application' ? scheme : undefined) : own(scheme.flows, 'clientCredentials');
+      const tokenUrl = text(own(flow, 'tokenUrl')).trim();
+      if (tokenUrl) {
+        const wanted = own(security.filter(isObject).find((s) => Object.hasOwn(s, name)), name);
+        const scopes = Array.isArray(wanted) ? wanted.map(text).filter((s) => /^[^\s{}]+$/.test(s)) : [];
+        let url = tokenUrl;
+        try {
+          url = new URL(tokenUrl, `${this.server()}/`).href; // it may be relative to the server
+        } catch {
+          /* keep as it is */
+        }
+        return ['oauth2', url.replace(/\s+/g, '%20'), '{{client_id}}:{{client_secret}}', ...scopes].join(' ');
+      }
+    }
     if (kind === 'apikey') {
       if (scheme.in === 'cookie') {
         this.notes.add('API keys in cookies were skipped: add a Cookie header yourself');

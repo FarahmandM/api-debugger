@@ -60,6 +60,15 @@ await executeRequest('https://api.example.com/me', { cookies }); // sends the se
 
 Keeps cookies in memory, following the browser rules for domain, path, `Secure` and expiry. `clear()` forgets them, `size` counts them, and `secrets()` returns the values worth masking with `redactValues`.
 
+### TokenStore
+
+```ts
+const tokens = new TokenStore();
+const token = await tokens.get({ url: 'https://auth.example.com/token', clientId, clientSecret, scope: 'read' });
+```
+
+Gets OAuth 2 tokens with the client credentials grant and keeps them in memory until shortly before they expire. Throws when it can't get one. `forget(request)` drops one token, `clear()` all of them.
+
 ## Redaction
 
 | Function | Description |
@@ -126,7 +135,7 @@ await store.remove('users-api');
 | --- | --- |
 | `loadEnvironment(dir, name?)` | Read `dir/environment.json` as a `Record<string, string>` (`{}` if missing). With a name, adds `dir/environments/<name>.json`, and throws if that's missing |
 | `interpolate(text, vars, env?)` | Fill in <code v-pre>{{name}}</code> and <code v-pre>{{$env.NAME}}</code>. `env` defaults to `process.env` |
-| `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body, with its `auth` added (for `form`, use `resolveForm`). Also returns `authSecrets`, the values to mask |
+| `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body, with its `auth` added (for `form`, use `resolveForm`). Also returns `authSecrets`, the values to mask, and for `oauth2` a `tokenRequest` to pass to a `TokenStore` |
 | `envNames(text)` | Names of the environment variables `interpolate` would read from `text` |
 | `toCurl(request, { vars?, redact?, env? })` | A `SavedRequest` as a `curl` command for POSIX shells. Masks secrets unless `redact: false`. <code v-pre>{{$env.NAME}}</code> becomes `"$NAME"` unless `env: false` |
 | `parseCurl(command)` | A `curl` command → `{ request, notes }`, where `notes` lists what was left out. Runs nothing and reads no files. Throws if it isn't a curl command with a URL |

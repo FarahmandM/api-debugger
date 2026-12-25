@@ -12,7 +12,7 @@ const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?
   { id: 'name', label: 'Name', multiline: false },
   { id: 'method', label: 'Method', multiline: false, hint: '←/→ on an empty field cycles methods' },
   { id: 'url', label: 'URL', multiline: false, hint: '{{var}} reads environment.json' },
-  { id: 'auth', label: 'Auth', multiline: false, hint: 'bearer {{token}} · basic user:password · apikey X-Api-Key: {{key}}' },
+  { id: 'auth', label: 'Auth', multiline: false, hint: 'bearer {{token}} · basic user:password · apikey X-Key: {{key}} · oauth2 …' },
   { id: 'headers', label: 'Headers', multiline: true, hint: 'one "Name: value" per line' },
   { id: 'body', label: 'Body', multiline: true },
   { id: 'form', label: 'Form', multiline: true, hint: 'name=value or name=@file, one per line, instead of a body' },

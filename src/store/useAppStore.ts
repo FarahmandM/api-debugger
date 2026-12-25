@@ -16,15 +16,16 @@ import {
   redactUrl,
   redactValues,
 } from '../core/redactor.js';
-import { listEnvironments, loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
+import { listEnvironments, loadEnvironment, missingVariables, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
 import { buildFormData, formFiles, FormPart, parseFormLine, resolveForm } from '../core/form.js';
 import { CheckResult, checksStatus, parseCheck, parseSave, readSaved, runChecks } from '../core/checks.js';
-import { hasNoBody, withoutContentType } from '../core/runner.js';
+import { hasNoBody, tokenOriginOf, withoutContentType } from '../core/runner.js';
 import { buildFolders, Folder, isFolder, isInFolder, normalizeFolder } from '../core/folders.js';
 import { parseAuth, withCollectionAuth } from '../core/auth.js';
+import { TokenRequest, TokenStore } from '../core/oauth.js';
 import { CookieJar } from '../core/cookies.js';
 import { envPlaceholders, literalSecrets } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
@@ -132,7 +133,7 @@ export interface AppState {
   toggleRedact: () => void;
   /** Switches to the next environment. */
   cycleEnvironment: () => Promise<void>;
-  /** Forgets the cookies that responses set. */
+  /** Forgets the cookies that responses set, and OAuth tokens. */
   clearCookies: () => void;
   toggleHelp: () => void;
   setStatus: (text: string, tone?: StatusMessage['tone']) => void;
@@ -327,6 +328,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
     // Requests the user allowed to send environment variables, this session only.
     const approvedEnv = new Set<string>();
+    const tokens = new TokenStore();
     const jar = options.cookies === false ? undefined : new CookieJar();
     let inFlight: AbortController | undefined;
 
@@ -496,15 +498,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           // Saved values and cookies are dropped: a staging token must not go to production.
           set({ vars: await loadEnvironment(dataDir, next), environment: next });
           jar?.clear();
+          tokens.clear();
           get().setStatus(next ? `Environment: ${next}` : 'No environment: only environment.json is used', 'info');
         } catch (err) {
           fail(err);
         }
       },
       clearCookies: () => {
-        const count = jar?.size ?? 0;
+        const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+        const text = `Cleared ${plural(jar?.size ?? 0, 'cookie')}${tokens.size ? ` and ${plural(tokens.size, 'OAuth token')}` : ''}`;
         jar?.clear();
-        get().setStatus(jar ? `Cleared ${count} cookie${count === 1 ? '' : 's'}` : 'Cookies are off (--no-cookies)', 'info');
+        tokens.clear();
+        get().setStatus(text, 'info');
       },
       toggleHelp: () => set((s) => ({ mode: s.mode === 'help' ? 'browse' : 'help' })),
       setStatus: (text, tone = 'info') => set({ status: { text, tone } }),
@@ -523,11 +528,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let uploads: string[] = [];
         const saved = item.type === 'request' ? withCollectionAuth(item.collection, item.request) : undefined;
         let authHeader: string | undefined;
+        let tokenRequest: TokenRequest | undefined;
 
         if (item.type === 'request') {
           let authSecrets: string[];
           try {
-            ({ method, url, headers, body, authHeader, authSecrets } = resolveRequest(saved!, get().vars));
+            ({ method, url, headers, body, authHeader, authSecrets, tokenRequest } = resolveRequest(saved!, get().vars));
           } catch (err) {
             fail(err);
             return;
@@ -565,12 +571,13 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             // Tied to the values too (as a hash, so they aren't kept around in
             // another form): if one changes, you're asked again.
             const valueHash = createHash('sha256').update(JSON.stringify(names.map((n) => process.env[n] ?? null))).digest('hex');
-            const approval = `${key}\n${host}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}`;
+            const tokenOrigin = tokenOriginOf(saved!, get().vars);
+            const approval = `${key}\n${host}\n${tokenOrigin ?? ''}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}`;
             if (!approvedEnv.has(approval)) {
               const message = [
                 names.length ? `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '',
                 uploads.length ? `${names.length ? 'and upload' : 'Upload'} ${uploads.join(', ')}` : '',
-              ].filter(Boolean).join(' ') + ` to ${host}?`;
+              ].filter(Boolean).join(' ') + ` to ${tokenOrigin && names.length && tokenOrigin !== host ? `${tokenOrigin} (for a token) and ` : ''}${host}?`;
               // It has to fit on the screen to be a real question.
               if (message.length > 800) {
                 get().setStatus('Not sent: this request uses too many environment variables or files to ask about', 'error');
@@ -638,6 +645,20 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           fail(err);
           return;
         }
+        if (tokenRequest) {
+          try {
+            const unset = missingVariables(Object.values(tokenRequest).join(' '));
+            if (unset.length) throw new Error(`Not sent: no value for ${unset.map((n) => `{{${n}}}`).join(', ')}`);
+            const token = await tokens.get(tokenRequest, { fetch: options.fetch, timeout: options.timeout, signal: inFlight.signal });
+            set((s) => ({ secretValues: [...new Set([...s.secretValues, token])] }));
+            headers = { ...headers, Authorization: `Bearer ${token}` };
+          } catch (err) {
+            inFlight = undefined;
+            set({ sending: false });
+            fail(err);
+            return;
+          }
+        }
         const { data, error } = await executeRequest(url, {
           signal: inFlight.signal,
           method,
@@ -650,6 +671,8 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           sensitiveHeaders: authHeader ? [authHeader] : [],
           crossOriginRedirects: usesEnv || uploads.length ? 'stop' : 'follow',
         });
+        // Revoked or expired early: the next request gets a new one.
+        if (tokenRequest && data.response.status === 401) tokens.forget(tokenRequest);
         if (jar) set((s) => ({ secretValues: [...new Set([...s.secretValues, ...jar.secrets()])] }));
         // Before anything is shown or stored: a saved token must be masked there too.
         const captured = !error && saved?.save ? readSaved(saved.save, data) : undefined;

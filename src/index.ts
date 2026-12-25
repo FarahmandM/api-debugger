@@ -21,6 +21,8 @@ export { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.j
 export { loadEnvironment, listEnvironments, interpolate, resolveRequest, envNames } from './core/environment.js';
 export { toCurl, parseCurl } from './core/curl.js';
 export type { ToCurlOptions, ParsedCurl } from './core/curl.js';
+export { TokenStore } from './core/oauth.js';
+export type { TokenRequest } from './core/oauth.js';
 export { CookieJar } from './core/cookies.js';
 export { readOpenApi, isOpenApi } from './core/openapi.js';
 export type { OpenApiImport } from './core/openapi.js';

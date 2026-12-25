@@ -106,6 +106,11 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
   const secret = (value: string) => (redact && !isVariable(value) ? REDACTED : value);
   let user: string | undefined;
   if (auth?.type === 'bearer' && !hasHeader('authorization')) headers.push(['Authorization', `Bearer ${secret(fill(auth.token))}`]);
+  if (auth?.type === 'oauth2' && !hasHeader('authorization')) {
+    // A command can't get the token first, so it's left as a shell variable.
+    if (!names.includes('ACCESS_TOKEN')) names.push('ACCESS_TOKEN');
+    headers.push(['Authorization', `Bearer \uE000${nonce}:${names.indexOf('ACCESS_TOKEN')}\uE001`]);
+  }
   if (auth?.type === 'basic' && !hasHeader('authorization')) user = `${fill(auth.user)}:${secret(fill(auth.password))}`;
   if (auth?.type === 'apikey' && auth.in === 'header' && !hasHeader(auth.name)) headers.push([auth.name, secret(fill(auth.value))]);
   if (auth?.type === 'apikey' && auth.in === 'query') {
