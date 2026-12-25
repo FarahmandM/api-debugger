@@ -1,6 +1,6 @@
 {
   "name": "api-debugger",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "type": "module",
   "description": "Debug HTTP APIs from the terminal: a Norton Commander-style TUI, a curl-like CLI and Express/Fastify/Axios middleware, with automatic secret redaction",
   "main": "dist/index.js",
