@@ -277,10 +277,8 @@ test('TUI history on disk stays redacted even while secrets are shown', async ()
     assert.equal(history[0].request.headers.authorization, '[REDACTED]');
     assert.doesNotMatch(JSON.stringify(history), /s3cret|resp-token/);
     if (process.platform !== 'win32') {
-      if (process.platform !== 'win32') {
-        assert.equal((await fs.stat(path.join(dir, 'history.json'))).mode & 0o777, 0o600);
-        assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
-      }
+      assert.equal((await fs.stat(path.join(dir, 'history.json'))).mode & 0o777, 0o600);
+      assert.equal((await fs.stat(dir)).mode & 0o777, 0o700);
     }
   } finally {
     ui.unmount();
