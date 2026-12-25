@@ -27,7 +27,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsc",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc",
     "dev": "tsc --watch",
     "start": "node bin/api-debugger.js",
     "test": "npm run build && node --test \"test/*.test.js\"",
