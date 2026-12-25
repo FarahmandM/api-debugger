@@ -123,7 +123,7 @@ curl 'https://b.test/'`);
   const get = parseCurl(`curl -G https://a.test/s?x=1 -d a=1 --data-urlencode 'q=a b&{{v}}' -u ada:pw -o out.json 2>/dev/null`);
   assert.equal(get.request.url, 'https://a.test/s?x=1&a=1&q=a+b%26{{v}}');
   assert.equal(get.request.method, 'GET');
-  assert.equal(get.request.headers.authorization, `Basic ${Buffer.from('ada:pw').toString('base64')}`);
+  assert.equal(get.request.auth, 'basic ada:pw');
   assert.equal(parseCurl('curl -I a.test').request.method, 'HEAD');
   assert.equal(parseCurl('curl http://a.test/?a=1&b=2').request.url, 'http://a.test/?a=1&b=2');
 });

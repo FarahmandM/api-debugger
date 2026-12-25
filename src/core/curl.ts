@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { REDACTED, SavedRequest } from './types.js';
 import { interpolate, Variables } from './environment.js';
 import { FormPart, formatFormLine, parseFormLine, resolveForm } from './form.js';
+import { addQuery, parseAuth } from './auth.js';
 import { isSensitiveField, redactBody, redactSecretsInText, redactHeaders, redactUrl } from './redactor.js';
 
 export interface ToCurlOptions {
@@ -17,7 +18,7 @@ export interface ToCurlOptions {
 }
 
 export interface ParsedCurl {
-  request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form'>;
+  request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form' | 'auth'>;
   /** What could not be taken over, in words for the user. */
   notes: string[];
 }
@@ -71,7 +72,7 @@ function maskBody(body: string, isVariable: (v: string) => boolean): string {
  * Secrets are masked unless `redact` is false; environment variables stay
  * variables (`{{$env.TOKEN}}` becomes `"$TOKEN"`).
  */
-export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form'>, options: ToCurlOptions = {}): string {
+export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form' | 'auth'>, options: ToCurlOptions = {}): string {
   const { vars = {}, redact = true, env = true } = options;
 
   // Environment variables are swapped for unguessable markers first, so text
@@ -99,6 +100,19 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
   let url = fill(request.url).trim().replace(/\s/g, '%20');
   if (url && !/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) url = `http://${url}`;
   let headers = Object.entries(request.headers).map(([k, v]) => [fill(k), fill(v).replace(/[\r\n]+/g, ' ')] as const);
+  // Shown as -u for Basic, otherwise as the header or parameter it becomes.
+  const auth = request.auth ? parseAuth(request.auth) : undefined;
+  const hasHeader = (name: string) => headers.some(([k]) => k.toLowerCase() === name.toLowerCase());
+  const secret = (value: string) => (redact && !isVariable(value) ? REDACTED : value);
+  let user: string | undefined;
+  if (auth?.type === 'bearer' && !hasHeader('authorization')) headers.push(['Authorization', `Bearer ${secret(fill(auth.token))}`]);
+  if (auth?.type === 'basic' && !hasHeader('authorization')) user = `${fill(auth.user)}:${secret(fill(auth.password))}`;
+  if (auth?.type === 'apikey' && auth.in === 'header' && !hasHeader(auth.name)) headers.push([auth.name, secret(fill(auth.value))]);
+  if (auth?.type === 'apikey' && auth.in === 'query') {
+    const value = secret(fill(auth.value));
+    const encoded = value.split(marker).map((part, i) => (i % 2 ? `\uE000${nonce}:${part}\uE001` : encodeURIComponent(part))).join('');
+    url = addQuery(url, encodeURIComponent(auth.name), encoded);
+  }
   const parts: FormPart[] | undefined = request.form?.length && method !== 'HEAD' ? resolveForm(request.form, vars, envMarkers) : undefined;
   // curl sets a form's content type itself: it holds the boundary.
   if (parts) headers = headers.filter(([k]) => k.toLowerCase() !== 'content-type');
@@ -117,6 +131,7 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
   const args = [`curl ${quote(url)}`];
   if (method === 'HEAD') args.push('--head');
   else if (method !== (body === undefined && !parts ? 'GET' : 'POST')) args.push(`-X ${/^[A-Z]+$/.test(method) ? method : quote(method)}`);
+  if (user !== undefined) args.push(`-u ${quote(user)}`);
   if (/[[\]{}]/.test(url)) args.push('--globoff');
   // "Name;" is how curl sends a header without a value.
   for (const [k, v] of headers) args.push(`-H ${quote(v ? `${k}: ${v}` : `${k};`)}`);
@@ -300,6 +315,7 @@ export function parseCurl(command: string): ParsedCurl {
   const form: string[] = [];
   const defaults: Record<string, string> = {};
   let method: string | undefined;
+  let auth: string | undefined;
   let asQuery = false;
   let head = false;
   let compressed = false;
@@ -342,11 +358,9 @@ export function parseCurl(command: string): ParsedCurl {
         break;
       }
       case 'user':
-        if (/\{\{/.test(value)) {
-          notes.add('-u with a variable was skipped: add an Authorization header yourself');
-        } else defaults.authorization = `Basic ${Buffer.from(value.includes(':') ? value : `${value}:`).toString('base64')}`;
+        auth = `basic ${value.includes(':') ? value : `${value}:`}`;
         break;
-      case 'oauth2-bearer': defaults.authorization = `Bearer ${value}`; break;
+      case 'oauth2-bearer': auth = `bearer ${value}`; break;
       case 'cookie':
         if (value.includes('=')) addHeader('Cookie', value);
         else if (value) notes.add('cookies from a file were skipped');
@@ -444,7 +458,7 @@ export function parseCurl(command: string): ParsedCurl {
     notes.add(`the body is not sent with ${finalMethod}`);
   }
   return {
-    request: { method: finalMethod, url, headers: Object.fromEntries(kept), ...(body !== undefined ? { body } : {}), ...(form.length ? { form } : {}) },
+    request: { method: finalMethod, url, headers: Object.fromEntries(kept), ...(body !== undefined ? { body } : {}), ...(form.length ? { form } : {}), ...(auth ? { auth } : {}) },
     notes: [...notes],
   };
 }

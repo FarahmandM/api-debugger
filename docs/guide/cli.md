@@ -18,7 +18,7 @@ api-debugger <method> <url> [options]
 | `head <url>` | `HEAD` |
 | `options <url>` | `OPTIONS` |
 | `run <collection>` | [Send saved requests and check the responses](./testing) |
-| `import <file>` | [Import a Postman collection or environment](./collections#import-from-postman) |
+| `import <file>` | Import an [OpenAPI description](./collections#import-from-openapi), or a [Postman collection or environment](./collections#import-from-postman) |
 | `request <method> <url>` | Any other method, e.g. `request PURGE https://…` |
 
 Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health` works.

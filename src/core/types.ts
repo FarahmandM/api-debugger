@@ -28,6 +28,8 @@ export interface LogRequest {
   body?: unknown;
   /** Set when the body was a multipart form: `body` then holds its fields, with files as `[file name]`. */
   form?: true;
+  /** Names of the cookies added from a cookie jar. Their values aren't logged. */
+  jarCookies?: string[];
 }
 
 export interface LogResponse {
@@ -52,9 +54,16 @@ export interface LogData {
 export interface SavedRequest {
   id: string;
   name: string;
+  /** Where it is shown in the collection, e.g. `Users/Admin`. */
+  folder?: string;
   method: string;
   url: string;
   headers: Record<string, string>;
+  /**
+   * `bearer <token>`, `basic <user>:<password>`, `apikey <Header>: <value>`,
+   * `apikey ?<parameter>=<value>`, or `none` to not use the collection's.
+   */
+  auth?: string;
   body?: string;
   /** Multipart form fields as in curl's `-F`: `name=value` or `name=@path/to/file`. Sent instead of `body`. */
   form?: string[];
@@ -68,6 +77,8 @@ export interface Collection {
   /** File-safe identifier, also the file name (without `.json`). */
   id: string;
   name: string;
+  /** Used by every request that has no `auth` itself. */
+  auth?: string;
   requests: SavedRequest[];
 }
 

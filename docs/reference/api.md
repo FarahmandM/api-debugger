@@ -20,6 +20,8 @@ interface ExecuteOptions extends RequestInit {
   fetch?: typeof fetch;   // custom fetch implementation
   maxBodyBytes?: number;  // largest response body kept (default 10 MB)
   crossOriginRedirects?: 'follow' | 'stop';  // default 'follow'
+  cookies?: CookieJar;          // keep cookies between requests
+  sensitiveHeaders?: string[];  // more headers to drop on cross-origin redirects
 }
 
 interface FetchResult {
@@ -47,6 +49,16 @@ else console.log(data.response.status, data.response.body);
 Response bodies are decoded with the charset the server declares, then parsed as JSON when possible, otherwise kept as text. Integers too large for a JavaScript number are kept exactly (as `JSON.rawJSON` values, which `JSON.stringify` prints unchanged). Binary data becomes `"[BINARY - n bytes]"`; use `rawBody` for the bytes. A body larger than `maxBodyBytes` is not kept: it becomes `"[BODY TOO LARGE - over n bytes]"`. The result is **not** redacted. Use `redactLog` before showing or storing it.
 
 Redirects are followed like `fetch` does, except that when one leads to another origin, every sensitive header (see [redaction](/guide/redaction)) is dropped, not only `Authorization` and `Cookie`. Pass `redirect: 'manual'` to get every 3xx response itself, or `crossOriginRedirects: 'stop'` to follow same-origin redirects only.
+
+### CookieJar
+
+```ts
+const cookies = new CookieJar();
+await executeRequest('https://api.example.com/login', { method: 'POST', cookies });
+await executeRequest('https://api.example.com/me', { cookies }); // sends the session cookie
+```
+
+Keeps cookies in memory, following the browser rules for domain, path, `Secure` and expiry. `clear()` forgets them, `size` counts them, and `secrets()` returns the values worth masking with `redactValues`.
 
 ## Redaction
 
@@ -114,13 +126,14 @@ await store.remove('users-api');
 | --- | --- |
 | `loadEnvironment(dir, name?)` | Read `dir/environment.json` as a `Record<string, string>` (`{}` if missing). With a name, adds `dir/environments/<name>.json`, and throws if that's missing |
 | `interpolate(text, vars, env?)` | Fill in <code v-pre>{{name}}</code> and <code v-pre>{{$env.NAME}}</code>. `env` defaults to `process.env` |
-| `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body (for `form`, use `resolveForm`) |
+| `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body, with its `auth` added (for `form`, use `resolveForm`). Also returns `authSecrets`, the values to mask |
 | `envNames(text)` | Names of the environment variables `interpolate` would read from `text` |
 | `toCurl(request, { vars?, redact?, env? })` | A `SavedRequest` as a `curl` command for POSIX shells. Masks secrets unless `redact: false`. <code v-pre>{{$env.NAME}}</code> becomes `"$NAME"` unless `env: false` |
 | `parseCurl(command)` | A `curl` command → `{ request, notes }`, where `notes` lists what was left out. Runs nothing and reads no files. Throws if it isn't a curl command with a URL |
 | `listEnvironments(dir)` | Names of the environments in `dir/environments` |
-| `parsePostman(text)` | A Postman export → `{ kind, name, requests, variables, notes }`. Runs no scripts |
-| `runRequests(items, options?)` | Send `{ collection, request }` items in order and run their checks. Options: `vars`, `allowEnv`, `allowUpload`, `bail`, `timeout`, `fetch`, `onResult`. Throws `RunBlockedError` before sending anything that isn't allowed. The `log` in its results is not redacted |
+| `parsePostman(text)` | A Postman export → `{ kind, name, auth, requests, variables, notes }`. Runs no scripts |
+| `readOpenApi(root, base?)` | A parsed OpenAPI 3 or Swagger 2 description → `{ name, auth, requests, variables, notes }`. `base` names the variable for the server's address. `isOpenApi(root)` tells whether it is one |
+| `runRequests(items, options?)` | Send `{ collection, request }` items in order and run their checks. Options: `vars`, `allowEnv`, `allowUpload`, `cookies`, `bail`, `timeout`, `fetch`, `onResult`. Throws `RunBlockedError` before sending anything that isn't allowed. The `log` in its results is not redacted |
 | `runChecks(checks, log, vars?)` | Run [checks](/guide/testing#checks) against a `LogData` → `{ check, ok, message }[]` |
 | `resolveForm(lines, vars, env?)` | Parse form lines and fill in their placeholders → `FormPart[]` |
 | `buildFormData(parts)` | `FormPart[]` → a `FormData` to use as `body` |

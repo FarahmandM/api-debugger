@@ -21,6 +21,9 @@ export { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.j
 export { loadEnvironment, listEnvironments, interpolate, resolveRequest, envNames } from './core/environment.js';
 export { toCurl, parseCurl } from './core/curl.js';
 export type { ToCurlOptions, ParsedCurl } from './core/curl.js';
+export { CookieJar } from './core/cookies.js';
+export { readOpenApi, isOpenApi } from './core/openapi.js';
+export type { OpenApiImport } from './core/openapi.js';
 export { parsePostman } from './core/postman.js';
 export type { PostmanImport } from './core/postman.js';
 export { runRequests, RunBlockedError } from './core/runner.js';
@@ -29,6 +32,7 @@ export { runChecks } from './core/checks.js';
 export type { CheckResult } from './core/checks.js';
 export { parseFormLine, resolveForm, buildFormData } from './core/form.js';
 export type { FormPart } from './core/form.js';
+export type { ResolvedRequest } from './core/environment.js';
 export { normalizeHeaders, parseHeaderLines, formatHeaderLines } from './core/headers.js';
 export { getStatusText } from './core/status.js';
 export * from './core/types.js';

@@ -42,6 +42,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F8</kbd> <kbd>d</kbd> <kbd>Del</kbd> | Delete the request, collection or history entry |
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
 | <kbd>E</kbd> | Switch [environment](./collections#environments) |
+| <kbd>K</kbd> | Clear the [cookies](./collections#cookies) that responses set |
 | <kbd>F10</kbd> <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
 
 ::: tip No function keys?
@@ -100,11 +101,13 @@ curl 'https://api.example.com/users' \
 | Field | Notes |
 | --- | --- |
 | Collection | Type an existing collection's name to move the request, or a new name to create a collection |
+| Folder | Optional [folder](./collections#folders), e.g. `Users/Admin` |
 | Name | Shown in the tree |
 | Method | Type it, or press <kbd>←</kbd>/<kbd>→</kbd> to cycle through `GET POST PUT PATCH DELETE HEAD OPTIONS` |
 | URL | `http://` is added when there is no scheme. <code v-pre>{{variables}}</code> are filled in when sending |
 | Headers | One `Name: value` per line |
 | Body | Any text, usually JSON. Not sent with `GET` or `HEAD` |
+| Auth | [Authorization](./collections#authorization), e.g. <code v-pre>bearer {{token}}</code> |
 | Form | [Form fields and file uploads](./collections#forms-and-file-uploads), one per line, instead of a body |
 | Checks | [What the response must be like](./testing#checks), one per line |
 | Save | [Response values to keep as variables](./testing#use-a-response-in-the-next-request), e.g. `token = json.access_token` |

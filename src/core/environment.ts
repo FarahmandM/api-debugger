@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SavedRequest } from './types.js';
+import { addQuery, applyAuth, isPlaceholder } from './auth.js';
 
 export type Variables = Record<string, string>;
 
@@ -74,14 +75,36 @@ export function missingVariables(text: string): string[] {
   return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]))];
 }
 
-/** Applies interpolate to the URL, headers and body of a saved request. Forms are filled in by `resolveForm`. */
-export function resolveRequest(request: SavedRequest, vars: Variables, env?: NodeJS.ProcessEnv): SavedRequest {
+/** A request with its placeholders filled in and its `auth` applied. */
+export interface ResolvedRequest extends SavedRequest {
+  /** Secret parts of its `auth`, to be masked wherever they show up. */
+  authSecrets: string[];
+  /** The header its `auth` was sent in, if any. */
+  authHeader?: string;
+}
+
+/**
+ * Fills in the URL, headers and body of a saved request, and turns its
+ * `auth` into a header or query parameter (a header written in the request
+ * wins). Forms are filled in by `resolveForm`.
+ */
+export function resolveRequest(request: SavedRequest, vars: Variables, env?: NodeJS.ProcessEnv): ResolvedRequest {
+  const fill = (text: string) => interpolate(text, vars, env);
+  const auth = request.auth ? applyAuth(request.auth, fill) : undefined;
+  const headers = Object.entries(request.headers).map(([k, v]) => [fill(k), fill(v)]);
+  let url = fill(request.url);
+  let authHeader: string | undefined;
+  if (auth?.query) url = addQuery(url, encodeURIComponent(auth.query[0]), encodeURIComponent(auth.query[1]));
+  if (auth?.header && !headers.some(([k]) => k.toLowerCase() === auth.header![0].toLowerCase())) {
+    headers.push(auth.header);
+    authHeader = auth.header[0];
+  }
   return {
     ...request,
-    url: interpolate(request.url, vars, env),
-    headers: Object.fromEntries(
-      Object.entries(request.headers).map(([k, v]) => [interpolate(k, vars, env), interpolate(v, vars, env)])
-    ),
-    ...(request.body !== undefined ? { body: interpolate(request.body, vars, env) } : {}),
+    url,
+    headers: Object.fromEntries(headers),
+    ...(request.body !== undefined ? { body: fill(request.body) } : {}),
+    authSecrets: auth?.secrets.filter((s) => s && !isPlaceholder(s)) ?? [],
+    ...(authHeader ? { authHeader } : {}),
   };
 }

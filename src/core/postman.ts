@@ -2,10 +2,13 @@ import { SavedRequest } from './types.js';
 import { Variables } from './environment.js';
 import { newRequestId } from './collections.js';
 import { formatFormLine } from './form.js';
+import { normalizeFolder } from './folders.js';
 
 export interface PostmanImport {
   kind: 'collection' | 'environment';
   name: string;
+  /** The collection's `auth`, for requests without their own. */
+  auth?: string;
   /** Empty for an environment. */
   requests: SavedRequest[];
   /** The collection's or environment's variables. */
@@ -82,14 +85,15 @@ class CollectionReader {
 
   read(root: Json): PostmanImport {
     const info = isObject(root.info) ? root.info : {};
-    this.items(root.item, [], root.auth, 0);
+    this.items(root.item, [], undefined, 0);
+    const auth = this.auth(root.auth, 'the collection');
     const { variables, notes } = readVariables(root.variable);
     if (list(root.event).some(hasScript)) this.note('scripts were not imported', 'the collection');
     for (const [what, where] of this.notes) {
       const names = [...where];
       notes.push(`${what}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}`);
     }
-    return { kind: 'collection', name: text(info.name) || 'Postman', requests: this.requests, variables, notes };
+    return { kind: 'collection', name: text(info.name) || 'Postman', ...(auth && auth !== 'none' ? { auth } : {}), requests: this.requests, variables, notes };
   }
 
   private items(items: unknown, folders: string[], auth: unknown, depth: number) {
@@ -99,12 +103,12 @@ class CollectionReader {
         if (depth >= MAX_DEPTH) this.note('folders nested too deeply were skipped', name);
         else this.items(item.item, [...folders, name], item.auth ?? auth, depth + 1);
       } else if (item.request !== undefined) {
-        this.requests.push(this.request(item, [...folders, name].join(' / '), auth));
+        this.requests.push(this.request(item, name, folders, auth));
       }
     }
   }
 
-  private request(item: Json, name: string, inheritedAuth: unknown): SavedRequest {
+  private request(item: Json, name: string, folders: string[], inheritedAuth: unknown): SavedRequest {
     const raw: Json = isObject(item.request) ? item.request : { url: item.request };
     const headers = new Map<string, string>();
     const hasHeader = (wanted: string) => [...headers.keys()].some((k) => k.toLowerCase() === wanted);
@@ -118,25 +122,28 @@ class CollectionReader {
       if (enabled(h) && text(h.key).trim()) headers.set(text(h.key).trim(), fixNames(text(h.value)).replace(/[\r\n]+/g, ' ').trim());
     }
 
-    let url = fixNames(readUrl(raw.url));
+    const url = fixNames(readUrl(raw.url));
     const method = (text(raw.method) || 'GET').toUpperCase();
     const body = this.body(raw.body, name);
     if (body.type && !hasHeader('content-type')) headers.set('Content-Type', body.type);
-    url = this.auth(raw.auth ?? inheritedAuth, name, url, headers, hasHeader);
+    const auth = this.auth(raw.auth ?? inheritedAuth, name);
+    const folder = normalizeFolder(folders.map((f) => f.replace(/\//g, '-')).join('/'));
 
     const scripts = list(item.event).filter(hasScript);
     const checks = scripts.flatMap(statusChecks);
     if (scripts.length) this.note('scripts were not imported (a simple status test becomes a check)', name);
-    const all = [url, ...headers.values(), body.body ?? '', ...(body.form ?? [])].join('\n');
+    const all = [url, auth ?? '', ...headers.values(), body.body ?? '', ...(body.form ?? [])].join('\n');
     const dynamic = [...all.matchAll(/\{\{(\$(?!env\.)[\w.$-]+)\}\}/g)].map((m) => m[1]);
     for (const variable of dynamic) this.note(`Postman's {{${variable}}} has no equivalent`, name);
 
     return {
       id: newRequestId(),
       name,
+      ...(folder ? { folder } : {}),
       method,
       url,
       headers: Object.fromEntries(headers),
+      ...(auth ? { auth } : {}),
       ...(body.body ? { body: body.body } : {}),
       ...(body.form?.length ? { form: body.form } : {}),
       ...(checks.length ? { checks: [...new Set(checks)] } : {}),
@@ -198,32 +205,23 @@ class CollectionReader {
     }
   }
 
-  private auth(raw: unknown, name: string, url: string, headers: Map<string, string>, hasHeader: (n: string) => boolean): string {
-    if (!isObject(raw) || !raw.type || raw.type === 'noauth') return url;
+  private auth(raw: unknown, name: string): string | undefined {
+    if (!isObject(raw) || !raw.type) return undefined;
     const type = text(raw.type);
+    if (type === 'noauth') return 'none';
     const source = raw[type];
     // v2.1 has a list of keys and values, v2.0 an object.
     const values = Array.isArray(source) ? Object.fromEntries(list(source).map((v) => [text(v.key), v.value])) : isObject(source) ? source : {};
-    const get = (key: string) => fixNames(text(values[key]));
+    const get = (key: string) => fixNames(text(values[key])).replace(/[\r\n]+/g, ' ').trim();
+    const need = (value: string, part: string) => value || `{{${part}}}`;
+    if (type === 'bearer') return `bearer ${need(get('token'), 'token')}`;
+    if (type === 'basic') return `basic ${need(get('username'), 'username')}:${get('password')}`;
     if (type === 'apikey') {
-      const key = get('key') || 'X-Api-Key';
-      if (get('in') !== 'query') headers.set(key, get('value'));
-      else {
-        const [main, hash] = url.split(/(?=#)/, 2);
-        return `${main}${main.includes('?') ? '&' : '?'}${key}=${get('value')}${hash ?? ''}`;
-      }
-    } else if (hasHeader('authorization')) {
-      return url;
-    } else if (type === 'bearer') {
-      headers.set('Authorization', `Bearer ${get('token')}`);
-    } else if (type === 'basic') {
-      const pair = `${get('username')}:${get('password')}`;
-      if (pair.includes('{{')) this.note('Basic auth with variables was skipped: add the Authorization header yourself', name);
-      else headers.set('Authorization', `Basic ${Buffer.from(pair).toString('base64')}`);
-    } else {
-      this.note(`"${type}" authorization is not supported`, name);
+      const key = (get('key') || 'X-Api-Key').replace(/[\s:=]+/g, '-');
+      return get('in') === 'query' ? `apikey ?${key}=${need(get('value'), 'api_key')}` : `apikey ${key}: ${need(get('value'), 'api_key')}`;
     }
-    return url;
+    this.note(`"${type}" authorization is not supported`, name);
+    return undefined;
   }
 }
 

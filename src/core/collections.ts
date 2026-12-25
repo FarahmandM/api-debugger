@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Collection, SavedRequest } from './types.js';
 import { writePrivateFile } from './files.js';
+import { normalizeFolder } from './folders.js';
 
 export const DEFAULT_DATA_DIR = '.api-debugger';
 
@@ -29,12 +30,14 @@ function sanitizeRequest(raw: Partial<SavedRequest>): SavedRequest {
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newRequestId(),
     name: typeof raw.name === 'string' && raw.name ? raw.name : 'Untitled',
+    ...(typeof raw.folder === 'string' && normalizeFolder(raw.folder) ? { folder: normalizeFolder(raw.folder) } : {}),
     method: typeof raw.method === 'string' && raw.method ? raw.method.toUpperCase() : 'GET',
     url: typeof raw.url === 'string' ? raw.url : '',
     headers:
       raw.headers && typeof raw.headers === 'object' && !Array.isArray(raw.headers)
         ? Object.fromEntries(Object.entries(raw.headers).map(([k, v]) => [k, String(v)]))
         : {},
+    ...(typeof raw.auth === 'string' && raw.auth.trim() ? { auth: raw.auth.trim() } : {}),
     ...(raw.body !== undefined && raw.body !== ''
       ? { body: typeof raw.body === 'string' ? raw.body : JSON.stringify(raw.body, null, 2) }
       : {}),
@@ -94,6 +97,7 @@ export class CollectionStore {
         collections.push({
           id,
           name: typeof raw.name === 'string' && raw.name ? raw.name : id,
+          ...(typeof raw.auth === 'string' && raw.auth.trim() ? { auth: raw.auth.trim() } : {}),
           requests: Array.isArray(raw.requests) ? withUniqueIds(raw.requests.filter(isObject).map(sanitizeRequest)) : [],
         });
       } catch {

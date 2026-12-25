@@ -8,9 +8,11 @@ import { methodColor, truncate } from '../theme.js';
 
 const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?: string }[] = [
   { id: 'collection', label: 'Collection', multiline: false, hint: 'a new name creates a collection' },
+  { id: 'folder', label: 'Folder', multiline: false, hint: 'e.g. Users/Admin' },
   { id: 'name', label: 'Name', multiline: false },
   { id: 'method', label: 'Method', multiline: false, hint: '←/→ on an empty field cycles methods' },
   { id: 'url', label: 'URL', multiline: false, hint: '{{var}} reads environment.json' },
+  { id: 'auth', label: 'Auth', multiline: false, hint: 'bearer {{token}} · basic user:password · apikey X-Api-Key: {{key}}' },
   { id: 'headers', label: 'Headers', multiline: true, hint: 'one "Name: value" per line' },
   { id: 'body', label: 'Body', multiline: true },
   { id: 'form', label: 'Form', multiline: true, hint: 'name=value or name=@file, one per line, instead of a body' },
@@ -104,10 +106,15 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
   // multi-line field a margin, a label and its box border (4).
   // Only some multi-line fields are open at a time, so it fits small terminals.
   const activeId = FIELDS[focus].id;
-  const open: (keyof EditorValues)[] = ['form', 'checks', 'save'].includes(activeId) ? [activeId] : ['headers', 'body'];
+  const open: (keyof EditorValues)[] = ['form', 'checks', 'save'].includes(activeId) ? [activeId] : height >= 25 ? ['headers', 'body'] : [activeId === 'body' ? 'body' : 'headers'];
   const multiFields = open.length;
   const fixedRows = 2 + 2 + (FIELDS.length - multiFields) + multiFields * 4 + 1;
   const multiRows = Math.max(1, Math.floor((height - fixedRows) / multiFields));
+  // Short on rows: first without blank lines, then only the fields around the active one.
+  const compact = height < fixedRows;
+  const collapsed = FIELDS.map((_, i) => i).filter((i) => !open.includes(FIELDS[i].id));
+  const roomFor = Math.max(1, height - 7); // border, title, and the open field with one line
+  const near = new Set(compact ? collapsed.sort((a, b) => Math.abs(a - focus) - Math.abs(b - focus)).slice(0, roomFor) : collapsed);
 
   return (
     <Box flexDirection="column" width={width} height={height} borderStyle="double" borderColor="cyan" paddingX={1}>
@@ -115,8 +122,9 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
         {editor.target ? 'Edit request' : 'New request'}
         <Text dimColor>{'  F2 / Ctrl+S save · Esc cancel · Tab next field'}</Text>
       </Text>
-      <Text> </Text>
+      {!compact && <Text> </Text>}
       {FIELDS.map((f, i) => {
+        if (!open.includes(f.id) && !near.has(i)) return null;
         const active = i === focus;
         const state = fields[f.id];
         const label = (
@@ -153,7 +161,7 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
         const first = Math.max(0, Math.min(cursorLine - multiRows + 1, lines.length - multiRows));
         const shown = lines.slice(first, first + multiRows);
         return (
-          <Box key={f.id} flexDirection="column" marginTop={1}>
+          <Box key={f.id} flexDirection="column" marginTop={compact ? 0 : 1}>
             <Box>
               {label}
               <Text dimColor>

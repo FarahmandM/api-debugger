@@ -9,6 +9,8 @@ interface LogData {
     url: string;                      // full URL (server middleware: path + query)
     headers: Record<string, string>;  // lower-case names for servers; as given for clients
     body?: unknown;                   // parsed JSON, text, or a placeholder
+    form?: true;                      // the body was a multipart form
+    jarCookies?: string[];            // names of the cookies added from a cookie jar
   };
   response: {
     status: number;                   // 0 when no response arrived

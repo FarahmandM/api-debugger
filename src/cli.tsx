@@ -49,7 +49,8 @@ program
   .addOption(new Option('--dir <path>', 'data directory for collections, history and environment').default(DEFAULT_DATA_DIR))
   .option('--no-redact', 'show secrets in the TUI by default')
   .option('-e, --env <name>', 'environment to start with, from environments/<name>.json')
-  .action(async (opts: { dir: string; redact: boolean; env?: string }) => {
+  .option('--no-cookies', 'do not keep cookies between requests')
+  .action(async (opts: { dir: string; redact: boolean; cookies: boolean; env?: string }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       console.error('The interactive TUI needs a terminal. Use a subcommand instead, e.g. `api-debugger get <url>`.\n');
       program.outputHelp();
@@ -57,7 +58,7 @@ program
       return;
     }
 
-    const store = createAppStore({ dataDir: opts.dir, redact: opts.redact, environment: opts.env });
+    const store = createAppStore({ dataDir: opts.dir, redact: opts.redact, environment: opts.env, cookies: opts.cookies });
     try {
       await store.getState().load();
     } catch (err) {
@@ -91,10 +92,11 @@ addRequestOptions(
 
 program
   .command('run <target>')
-  .description('send the saved requests of a collection (or one, as collection/request) and run their checks')
+  .description('send the saved requests of a collection (or one folder or request, as collection/name) and run their checks')
   .option('-e, --env <name>', 'environment to use, from environments/<name>.json')
   .option('--allow-env <names>', 'environment variables the requests may send (comma-separated, repeatable)', collect, [])
   .option('--allow-upload', 'let the requests upload files from the current folder')
+  .option('--no-cookies', 'do not keep cookies between the requests')
   .option('--bail', 'stop after the first failure')
   .option('-t, --timeout <ms>', 'abort each request after this many milliseconds (default: 30000)')
   .option('-o, --output <file>', 'append the exchanges to a JSON log file')
@@ -106,7 +108,7 @@ program
 
 program
   .command('import <file>')
-  .description('import a Postman collection or environment (- reads stdin)')
+  .description('import an OpenAPI description, or a Postman collection or environment (- reads stdin)')
   .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
   .action(async (file: string, opts: { dir?: string }) => {
     process.exitCode = await runImportCommand(file, opts);

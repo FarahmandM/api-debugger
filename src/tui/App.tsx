@@ -31,7 +31,7 @@ const DIGIT_KEYS: Record<string, string> = {
   '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '5': 'f5', '6': 'f6', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
 };
 const LETTER_KEYS: Record<string, string> = {
-  '?': 'f1', E: 'environment', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+  '?': 'f1', E: 'environment', K: 'cookies', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
 };
 
 const Screen: React.FC = () => {
@@ -60,7 +60,7 @@ const Screen: React.FC = () => {
   useKeys((key: Key) => {
     const actions = store.getState();
     if (actions.mode === 'edit' || actions.mode === 'import') return; // these handle their own keys
-    if (actions.mode === 'help') return actions.toggleHelp(); // any key closes help
+    if (actions.mode === 'help') return; // handles its own keys
     if (actions.mode === 'search') {
       const left = actions.focus === 'left';
       if (key.name === 'escape' || key.name === 'f10') return actions.clearSearch();
@@ -112,6 +112,8 @@ const Screen: React.FC = () => {
         return actions.askDelete();
       case 'f9':
         return actions.toggleRedact();
+      case 'cookies':
+        return actions.clearCookies();
       case 'environment':
         return void actions.cycleEnvironment();
       case 'f10':

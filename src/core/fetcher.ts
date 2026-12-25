@@ -3,6 +3,7 @@ import { normalizeHeaders } from './headers.js';
 import { decodeBytes, parseMaybeJson, toLoggableBody } from './body.js';
 import { getStatusText } from './status.js';
 import { isSensitiveHeader } from './redactor.js';
+import { addCookies, CookieJar } from './cookies.js';
 
 /** Response bodies larger than this are not kept (default for `maxBodyBytes`). */
 export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -35,6 +36,10 @@ export interface ExecuteOptions extends RequestInit {
    * an approved host can't pass them on.
    */
   crossOriginRedirects?: 'follow' | 'stop';
+  /** Sends cookies from this jar and stores the ones that responses set, also on redirects. */
+  cookies?: CookieJar;
+  /** More headers to drop when a redirect leads to another origin, on top of the ones that look sensitive. */
+  sensitiveHeaders?: string[];
 }
 
 /** Placeholder kept instead of a body that exceeded `maxBodyBytes`. */
@@ -95,7 +100,7 @@ async function fetchFollowingSafely(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
-  crossOrigin: 'follow' | 'stop' = 'follow'
+  { crossOrigin, cookies, sensitiveHeaders }: { crossOrigin: 'follow' | 'stop'; cookies?: CookieJar; sensitiveHeaders?: string[] }
 ): Promise<Response> {
   let current = url;
   let method = (init.method ?? 'GET').toUpperCase();
@@ -103,7 +108,11 @@ async function fetchFollowingSafely(
   let body = init.body;
 
   for (let hops = 0; ; hops++) {
-    const response = await fetchImpl(current, { ...init, method, headers, body, redirect: 'manual' });
+    // A copy: the next address can get other cookies.
+    const sent = new Headers(headers);
+    if (cookies) addCookies(sent, cookies, current);
+    const response = await fetchImpl(current, { ...init, method, headers: sent, body, redirect: 'manual' });
+    cookies?.store(current, response.headers.getSetCookie());
     const location = response.headers.get('location');
     if (response.status < 300 || response.status > 399 || response.status === 304 || !location) return response;
     if (hops >= MAX_REDIRECTS) throw new TypeError('fetch failed: too many redirects');
@@ -116,7 +125,7 @@ async function fetchFollowingSafely(
       throw new TypeError(`fetch failed: refusing to follow a redirect to ${next.protocol}`);
     }
     if (next.origin !== new URL(current).origin) {
-      headers = new Headers([...headers].filter(([name]) => !isSensitiveHeader(name)));
+      headers = new Headers([...headers].filter(([name]) => !isSensitiveHeader(name, sensitiveHeaders)));
     }
     // Same rules as fetch: 303 becomes GET, and so does POST after 301/302.
     if ((response.status === 303 && method !== 'HEAD') || ((response.status === 301 || response.status === 302) && method === 'POST')) {
@@ -157,6 +166,8 @@ export async function executeRequest(
     fetch: fetchImpl = globalThis.fetch,
     maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
     crossOriginRedirects = 'follow',
+    cookies,
+    sensitiveHeaders,
     ...requestInit
   } = init;
   const startTime = performance.now();
@@ -172,6 +183,15 @@ export async function executeRequest(
     requestInit.signal = requestInit.signal
       ? AbortSignal.any([requestInit.signal, timeoutSignal])
       : timeoutSignal;
+  }
+
+  let jarCookies: string[] = [];
+  if (cookies) {
+    try {
+      jarCookies = addCookies(new Headers(reqHeaders), cookies, url);
+    } catch {
+      /* an invalid URL or header: fetch reports it */
+    }
   }
 
   let error: Error | undefined;
@@ -190,7 +210,7 @@ export async function executeRequest(
     const response =
       input instanceof Request || !replayable || (requestInit.redirect && requestInit.redirect !== 'follow')
         ? await fetchImpl(input, crossOriginRedirects === 'stop' && !requestInit.redirect ? { ...requestInit, redirect: 'manual' } : requestInit)
-        : await fetchFollowingSafely(fetchImpl, url, requestInit, crossOriginRedirects);
+        : await fetchFollowingSafely(fetchImpl, url, requestInit, { crossOrigin: crossOriginRedirects, cookies, sensitiveHeaders });
     status = response.status;
     statusText = response.statusText || getStatusText(response.status);
     resHeaders = normalizeHeaders(response.headers);
@@ -207,7 +227,7 @@ export async function executeRequest(
   }
 
   const data: LogData = {
-    request: { method, url, headers: reqHeaders, body: reqBody, ...(requestInit.body instanceof FormData ? { form: true as const } : {}) },
+    request: { method, url, headers: reqHeaders, body: reqBody, ...(requestInit.body instanceof FormData ? { form: true as const } : {}), ...(jarCookies.length ? { jarCookies } : {}) },
     response: { status, statusText, headers: resHeaders, body: resBody },
     duration: Math.round(performance.now() - startTime),
     timestamp: new Date().toISOString(),

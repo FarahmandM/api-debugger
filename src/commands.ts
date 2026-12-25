@@ -6,13 +6,16 @@ import { formatLog } from './core/logger.js';
 import { exportToJson } from './core/history.js';
 import { redactLog, redactValues } from './core/redactor.js';
 import { formatBody } from './core/body.js';
-import { envNames, interpolate, listEnvironments, loadEnvironment, Variables } from './core/environment.js';
+import { envNames, interpolate, listEnvironments, loadEnvironment, missingVariables, Variables } from './core/environment.js';
 import { buildFormData, formFiles, resolveForm } from './core/form.js';
 import { hasNoBody, runRequests, RunItem, withoutContentType } from './core/runner.js';
-import { parsePostman } from './core/postman.js';
+import { parsePostman, PostmanImport } from './core/postman.js';
+import { isOpenApi, readOpenApi } from './core/openapi.js';
+import { hasLiteralAuth } from './core/auth.js';
+import { inTreeOrder, isInFolder, normalizeFolder } from './core/folders.js';
 import { literalSecrets } from './core/secrets.js';
 import { writePrivateFile } from './core/files.js';
-import { Collection } from './core/types.js';
+import { Collection, SavedRequest } from './core/types.js';
 import { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.js';
 import path from 'node:path';
 import chalk from 'chalk';
@@ -211,30 +214,45 @@ export interface RunCommandOptions {
   timeout?: string | number;
   output?: string;
   redact?: boolean;
+  cookies?: boolean;
 }
 
-/** Finds what `run <target>` means: a collection, or `collection/request`, by id or name. */
+const fullName = (request: SavedRequest) => [...(request.folder?.split('/') ?? []), request.name].join(' / ');
+
+/** Finds what `run <target>` means: a collection, `collection/folder` or `collection/request`, by id or name. */
 function findRequests(collections: Collection[], target: string): RunItem[] {
   const same = (item: { id: string; name: string }, text: string) =>
     item.id === text || item.name.toLowerCase() === text.toLowerCase();
   const whole = collections.filter((c) => same(c, target));
-  const items = (list: Collection[]) => list.flatMap((collection) => collection.requests.map((request) => ({ collection, request })));
+  const items = (list: Collection[]) => list.flatMap((collection) => inTreeOrder(collection.requests).map((request) => ({ collection, request })));
   if (whole.length > 1) throw new Error(`several collections are called "${target}". Use an id: ${whole.map((c) => c.id).join(', ')}`);
   if (whole.length) return items(whole);
 
   // Names can contain slashes, so try every split.
   const found = items(collections).filter(({ collection, request }) => {
     for (let at = target.indexOf('/'); at !== -1; at = target.indexOf('/', at + 1)) {
-      if (same(collection, target.slice(0, at)) && same(request, target.slice(at + 1))) return true;
+      const rest = target.slice(at + 1);
+      if (!same(collection, target.slice(0, at))) continue;
+      if (same(request, rest) || `${request.folder}/${request.name}`.toLowerCase() === rest.toLowerCase()) return true;
     }
     return false;
   });
+  if (!found.length) {
+    const inFolder = items(collections).filter(({ collection, request }) => {
+      for (let at = target.indexOf('/'); at !== -1; at = target.indexOf('/', at + 1)) {
+        const folder = normalizeFolder(target.slice(at + 1)).toLowerCase();
+        if (folder && same(collection, target.slice(0, at)) && isInFolder({ ...request, folder: request.folder?.toLowerCase() }, folder)) return true;
+      }
+      return false;
+    });
+    if (inFolder.length) return inFolder;
+  }
   if (found.length > 1) {
     throw new Error(`several requests match "${target}". Use an id: ${found.map((f) => `${f.collection.id}/${f.request.id}`).join(', ')}`);
   }
   if (!found.length) {
     const names = collections.map((c) => c.id).join(', ');
-    throw new Error(`no collection or request "${target}". ${names ? `Collections: ${names}` : 'There are no collections yet'}`);
+    throw new Error(`no collection, folder or request "${target}". ${names ? `Collections: ${names}` : 'There are no collections yet'}`);
   }
   return found;
 }
@@ -262,12 +280,13 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
       allowEnv: opts.allowEnv?.flatMap((names) => names.split(',')).map((name) => name.trim()),
       allowUpload: opts.allowUpload,
       bail: opts.bail,
+      cookies: opts.cookies === false ? false : undefined,
       timeout,
       fetch: io.fetch,
       onResult: async (result) => {
         const { request, log, ok } = result;
         const details = log && !log.error ? chalk.dim(`  ${log.response.status}  ${log.duration}ms`) : '';
-        io.stdout(`  ${ok ? chalk.green('✓') : chalk.red('✗')} ${clean(request.method)} ${clean(request.name)}${details}`);
+        io.stdout(`  ${ok ? chalk.green('✓') : chalk.red('✗')} ${clean(request.method)} ${clean(fullName(request))}${details}`);
         if (result.error) io.stdout(chalk.red(`      ${clean(result.error)}`));
         for (const check of result.checks) {
           if (!check.ok) io.stdout(chalk.red(`      ${clean(check.check)}: ${clean(check.message ?? 'failed')}`));
@@ -286,12 +305,38 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
   }
 }
 
-/** Implements `api-debugger import <file>` for Postman collections and environments. */
+/** Reads an OpenAPI description (JSON or YAML) or a Postman export. */
+async function parseImport(content: string, dir: string): Promise<PostmanImport> {
+  let root: unknown;
+  try {
+    root = JSON.parse(content.replace(/^\ufeff/, ''));
+  } catch (jsonError) {
+    // Postman exports are always JSON, API descriptions often YAML.
+    if (/^\s*[{[]/.test(content)) throw new Error(`This file is not valid JSON: ${(jsonError as Error).message}`);
+    const { parse } = await import('yaml');
+    try {
+      root = parse(content);
+    } catch (err) {
+      throw new Error(`This file is not valid YAML: ${(err as Error).message.split('\n')[0]}`);
+    }
+  }
+  if (!isOpenApi(root)) return parsePostman(JSON.stringify(root));
+
+  // Another API may already use {{base}}: then this one gets its own.
+  let result = readOpenApi(root);
+  const existing = (await loadEnvironment(dir)).base;
+  if (existing !== undefined && existing !== result.variables.base) {
+    result = readOpenApi(root, `${slugify(result.name).replace(/-/g, '_')}_base`);
+  }
+  return { kind: 'collection', ...result };
+}
+
+/** Implements `api-debugger import <file>` for OpenAPI descriptions, and Postman collections and environments. */
 export async function runImportCommand(file: string, opts: { dir?: string }, io: CommandIO = defaultIO): Promise<number> {
   const clean = sanitizeForTerminal;
   const dir = opts.dir ?? DEFAULT_DATA_DIR;
   try {
-    const { kind, name, requests, variables, notes } = parsePostman(file === '-' ? await io.readStdin() : await fs.readFile(file, 'utf8'));
+    const { kind, name, auth, requests, variables, notes } = await parseImport(file === '-' ? await io.readStdin() : await fs.readFile(file, 'utf8'), dir);
     const count = Object.keys(variables).length;
 
     if (kind === 'environment') {
@@ -304,12 +349,17 @@ export async function runImportCommand(file: string, opts: { dir?: string }, io:
     } else {
       const store = new CollectionStore(dir);
       const collection = await store.create(name);
-      await store.save({ ...collection, requests });
+      await store.save({ ...collection, ...(auth ? { auth } : {}), requests });
       io.stdout(`Imported ${requests.length} request(s) into ${path.join(store.dir, `${collection.id}.json`)}`);
       if (count) await addVariables(dir, variables, notes);
-      const secrets = requests.filter((r) => literalSecrets(r).length).map((r) => r.name);
+      const vars = await loadEnvironment(dir);
+      const template = JSON.stringify([auth, requests.map(({ url, headers, auth: own, body, form }) => [url, headers, own, body, form])]);
+      const unset = [...new Set(missingVariables(template))].filter((n) => !n.startsWith('$') && !Object.hasOwn(vars, n));
+      if (unset.length) notes.push(`these variables have no value yet, add them to environment.json: ${unset.slice(0, 10).join(', ')}${unset.length > 10 ? ` and ${unset.length - 10} more` : ''}`);
+      const secrets = requests.filter((r) => literalSecrets(r).length).map(fullName);
+      if (auth && hasLiteralAuth(auth)) secrets.unshift("the collection's auth");
       if (secrets.length) {
-        notes.push(`these requests hold secrets as plain text, use {{$env.NAME}} instead: ${secrets.slice(0, 5).join(', ')}${secrets.length > 5 ? ` and ${secrets.length - 5} more` : ''}`);
+        notes.push(`these hold secrets as plain text, use {{$env.NAME}} instead: ${secrets.slice(0, 5).join(', ')}${secrets.length > 5 ? ` and ${secrets.length - 5} more` : ''}`);
       }
     }
     for (const note of notes) io.stderr(`note: ${clean(note)}`);

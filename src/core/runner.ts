@@ -1,12 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Collection, LogData, SavedRequest } from './types.js';
+import { Collection, LogData, REDACTED, SavedRequest } from './types.js';
 import { interpolate, missingVariables, resolveRequest, Variables } from './environment.js';
 import { buildFormData, formFiles, FormPart, resolveForm } from './form.js';
 import { CheckResult, checksStatus, readSaved, runChecks } from './checks.js';
 import { envPlaceholders } from './secrets.js';
 import { executeRequest } from './fetcher.js';
-import { redactLog, redactValues } from './redactor.js';
+import { withCollectionAuth } from './auth.js';
+import { CookieJar } from './cookies.js';
+import { containsRedacted, redactLog, redactValues } from './redactor.js';
 
 export interface RunItem {
   collection: Collection;
@@ -21,6 +23,8 @@ export interface RunOptions {
   allowUpload?: boolean;
   /** Stop after the first failure. */
   bail?: boolean;
+  /** Keeps cookies between the requests (default: a new jar for the run). `false` ignores them. */
+  cookies?: CookieJar | false;
   timeout?: number;
   maxBodyBytes?: number;
   fetch?: typeof fetch;
@@ -109,7 +113,9 @@ export class RunBlockedError extends Error {
  * values on to the next ones. Throws RunBlockedError, before sending
  * anything, when a request needs a permission it doesn't have.
  */
-export async function runRequests(items: RunItem[], options: RunOptions = {}): Promise<RunResult[]> {
+export async function runRequests(list: RunItem[], options: RunOptions = {}): Promise<RunResult[]> {
+  const items = list.map(({ collection, request }) => ({ collection, request: withCollectionAuth(collection, request) }));
+  const cookies = options.cookies === false ? undefined : (options.cookies ?? new CookieJar());
   const fileVars = options.vars ?? {};
   const problems = await blocked(items, fileVars, options);
   if (problems.length) throw new RunBlockedError(problems);
@@ -124,7 +130,8 @@ export async function runRequests(items: RunItem[], options: RunOptions = {}): P
     for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
     const result: RunResult = { ...item, ok: false, checks: [], secretValues: [] };
     try {
-      const log = await send(request, vars, fileVars, envUsed.length > 0, options);
+      const log = await send(request, vars, fileVars, envUsed.length > 0, { ...options, cookies }, (values) => values.forEach((v) => secrets.add(v)));
+      for (const value of cookies?.secrets() ?? []) secrets.add(value);
       result.log = log;
       if (log.error) throw new Error(redactLog(log).error);
 
@@ -150,12 +157,16 @@ export async function runRequests(items: RunItem[], options: RunOptions = {}): P
   return results;
 }
 
-async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions): Promise<LogData> {
-  const { method, url: rawUrl, headers, body } = resolveRequest(request, vars);
-  if (!rawUrl.trim()) throw new Error('this request has no URL');
+async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions, addSecrets: (values: string[]) => void): Promise<LogData> {
+  const { method, url: rawUrl, headers, body, authSecrets, authHeader } = resolveRequest(request, vars);
+  addSecrets(authSecrets);
+  if (!request.url.trim()) throw new Error('this request has no URL');
+  if (containsRedacted([rawUrl, headers, body, request.form, request.auth, authSecrets])) {
+    throw new Error(`it still contains ${REDACTED}. Fill in the real value or a {{variable}}`);
+  }
   // Only what the template asked for: a value may itself contain {{...}}.
   const isMissing = (name: string) => interpolate(`{{${name}}}`, vars) === `{{${name}}}`;
-  const template = [request.url, ...Object.entries(request.headers).flat()].join('\n');
+  const template = [request.url, request.auth ?? '', ...Object.entries(request.headers).flat()].join('\n');
   const missing = missingVariables(template).filter(isMissing);
   if (missing.length) throw new Error(`no value for ${missing.map((n) => `{{${n}}}`).join(', ')}`);
 
@@ -178,6 +189,8 @@ async function send(request: SavedRequest, vars: Variables, fileVars: Variables,
     timeout: options.timeout ?? 30_000,
     fetch: options.fetch,
     maxBodyBytes: options.maxBodyBytes,
+    cookies: options.cookies || undefined,
+    sensitiveHeaders: authHeader ? [authHeader] : [],
     crossOriginRedirects: usesEnv || files.length ? 'stop' : 'follow',
   });
   return data;

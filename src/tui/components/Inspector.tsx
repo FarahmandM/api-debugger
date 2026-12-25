@@ -5,6 +5,7 @@ import { LogData } from '../../core/types.js';
 import { redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
 import { redactForm } from '../../core/form.js';
+import { describeAuth, withCollectionAuth } from '../../core/auth.js';
 import { describeCheck } from '../../core/checks.js';
 import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
@@ -47,8 +48,19 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
       lines: [
         { text: item.collection.name, bold: true },
         { text: `${item.collection.requests.length} request(s) · ${state.dataDir}/collections/${item.collection.id}.json`, dim: true },
+        ...(item.collection.auth ? [{ text: clean(`Auth: ${state.redact ? describeAuth(item.collection.auth) : item.collection.auth}`) }] : []),
         { text: '' },
         { text: 'Enter collapses/expands · F7 adds a request · F8 deletes the collection', dim: true },
+      ],
+    };
+  }
+  if (item.type === 'folder') {
+    return {
+      lines: [
+        { text: clean(item.path), bold: true },
+        { text: clean(`${item.count} request(s) in ${item.collection.name}`), dim: true },
+        { text: '' },
+        { text: 'Enter collapses/expands · F7 adds a request · F8 deletes the folder', dim: true },
       ],
     };
   }
@@ -96,6 +108,11 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     // concat, not push(...): a big body has more lines than a call can have arguments.
     const section = (title: string, texts: string[]) =>
       lines.push({ text: title, bold: true, color: 'cyan' }, ...texts.map((t) => ({ text: clean(t) })));
+    const auth = item.type === 'request' ? withCollectionAuth(item.collection, item.request).auth : undefined;
+    if (auth) {
+      section('Auth', [(state.redact ? describeAuth(auth) : auth) + (saved?.auth ? '' : '  (from the collection)')]);
+      lines.push({ text: '' });
+    }
     if (saved?.form) section('Form', state.redact ? redactForm(saved.form) : saved.form);
     else {
       lines.push({ text: 'Body', bold: true, color: 'cyan' });
@@ -132,6 +149,9 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     }
   } else {
     lines.push({ text: 'Response headers', bold: true, color: 'cyan' }, ...headerLines(log.response.headers));
+    if (log.request.jarCookies?.length) {
+      lines.push({ text: '' }, { text: 'Cookies sent from the jar', bold: true, color: 'cyan' }, ...log.request.jarCookies.map((c) => ({ text: clean(c) })));
+    }
     if (log.request.headers && Object.keys(log.request.headers).length) {
       lines.push({ text: '' }, { text: 'Sent headers', bold: true, color: 'cyan' }, ...headerLines(log.request.headers));
     }

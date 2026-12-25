@@ -1,11 +1,12 @@
 import { SavedRequest } from './types.js';
+import { hasLiteralAuth } from './auth.js';
 import { envNames } from './environment.js';
 import { isSensitiveField, isSensitiveHeader, redactSecretsInText, redactUrl } from './redactor.js';
 
 /** Names of the `{{$env.NAME}}` placeholders in a request. */
 export function envPlaceholders(request: SavedRequest): string[] {
   return envNames(
-    [request.url, ...Object.entries(request.headers).flat(), request.body ?? '', ...(request.form ?? [])].join('\n')
+    [request.url, ...Object.entries(request.headers).flat(), request.auth ?? '', request.body ?? '', ...(request.form ?? [])].join('\n')
   );
 }
 
@@ -45,6 +46,7 @@ export function literalSecrets(request: SavedRequest): string[] {
     }
     if (redactSecretsInText(strip(request.body)) !== strip(request.body) && !found.includes('body')) found.push('body');
   }
+  if (request.auth && hasLiteralAuth(request.auth)) found.push('Auth');
   for (const line of request.form ?? []) {
     const eq = line.indexOf('=');
     const name = line.slice(0, eq).trim();

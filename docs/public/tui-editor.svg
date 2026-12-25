@@ -39,67 +39,62 @@
 <rect x="276.4" y="118" width="8.4" height="18" fill="#cbd5e1"/>
 <text x="847.6" y="131" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="149" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="49.6" y="149" fill="#64748b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Name</text>
-<text x="150.4" y="149" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs">Create</text>
-<text x="209.2" y="149" fill="#cbd5e1" textLength="33.6" lengthAdjust="spacingAndGlyphs">post</text>
+<text x="49.6" y="149" fill="#64748b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Folder</text>
 <text x="847.6" y="149" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="167" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="49.6" y="167" fill="#64748b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Method</text>
-<text x="150.4" y="167" fill="#facc15" textLength="33.6" lengthAdjust="spacingAndGlyphs">POST</text>
+<text x="49.6" y="167" fill="#64748b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Name</text>
+<text x="150.4" y="167" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs">Create</text>
+<text x="209.2" y="167" fill="#cbd5e1" textLength="33.6" lengthAdjust="spacingAndGlyphs">post</text>
 <text x="847.6" y="167" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="185" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="49.6" y="185" fill="#64748b" textLength="25.2" lengthAdjust="spacingAndGlyphs">URL</text>
-<text x="150.4" y="185" fill="#cbd5e1" textLength="117.6" lengthAdjust="spacingAndGlyphs">{{base}}/posts</text>
+<text x="49.6" y="185" fill="#64748b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Method</text>
+<text x="150.4" y="185" fill="#facc15" textLength="33.6" lengthAdjust="spacingAndGlyphs">POST</text>
 <text x="847.6" y="185" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="203" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
+<text x="49.6" y="203" fill="#64748b" textLength="25.2" lengthAdjust="spacingAndGlyphs">URL</text>
+<text x="150.4" y="203" fill="#cbd5e1" textLength="117.6" lengthAdjust="spacingAndGlyphs">{{base}}/posts</text>
 <text x="847.6" y="203" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="221" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="49.6" y="221" fill="#64748b" textLength="58.8" lengthAdjust="spacingAndGlyphs">Headers</text>
-<text x="150.4" y="221" fill="#cbd5e1" textLength="25.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">one</text>
-<text x="184.0" y="221" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">"Name:</text>
-<text x="242.8" y="221" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">value"</text>
-<text x="301.6" y="221" fill="#cbd5e1" textLength="25.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">per</text>
-<text x="335.2" y="221" fill="#cbd5e1" textLength="33.6" lengthAdjust="spacingAndGlyphs" opacity="0.55">line</text>
+<text x="49.6" y="221" fill="#64748b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Auth</text>
 <text x="847.6" y="221" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="239" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="239" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">┌──────────────────────────────────────────────────────────────────────────────────────────────┐</text>
 <text x="847.6" y="239" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="257" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="257" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
-<text x="41.2" y="257" fill="#cbd5e1" textLength="109.2" lengthAdjust="spacingAndGlyphs">Content-Type:</text>
-<text x="158.8" y="257" fill="#cbd5e1" textLength="134.4" lengthAdjust="spacingAndGlyphs">application/json</text>
-<text x="830.8" y="257" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="49.6" y="257" fill="#64748b" textLength="58.8" lengthAdjust="spacingAndGlyphs">Headers</text>
+<text x="150.4" y="257" fill="#cbd5e1" textLength="25.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">one</text>
+<text x="184.0" y="257" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">"Name:</text>
+<text x="242.8" y="257" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">value"</text>
+<text x="301.6" y="257" fill="#cbd5e1" textLength="25.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">per</text>
+<text x="335.2" y="257" fill="#cbd5e1" textLength="33.6" lengthAdjust="spacingAndGlyphs" opacity="0.55">line</text>
 <text x="847.6" y="257" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="275" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="275" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
-<text x="41.2" y="275" fill="#cbd5e1" textLength="117.6" lengthAdjust="spacingAndGlyphs">Authorization:</text>
-<text x="167.2" y="275" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs">Bearer</text>
-<text x="226.0" y="275" fill="#cbd5e1" textLength="151.2" lengthAdjust="spacingAndGlyphs">{{$env.API_TOKEN}}</text>
-<text x="830.8" y="275" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="32.8" y="275" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">┌──────────────────────────────────────────────────────────────────────────────────────────────┐</text>
 <text x="847.6" y="275" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="293" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="32.8" y="293" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="41.2" y="293" fill="#cbd5e1" textLength="109.2" lengthAdjust="spacingAndGlyphs">Content-Type:</text>
+<text x="158.8" y="293" fill="#cbd5e1" textLength="134.4" lengthAdjust="spacingAndGlyphs">application/json</text>
 <text x="830.8" y="293" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="847.6" y="293" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="311" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="311" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">└──────────────────────────────────────────────────────────────────────────────────────────────┘</text>
+<text x="32.8" y="311" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="41.2" y="311" fill="#cbd5e1" textLength="117.6" lengthAdjust="spacingAndGlyphs">Authorization:</text>
+<text x="167.2" y="311" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs">Bearer</text>
+<text x="226.0" y="311" fill="#cbd5e1" textLength="151.2" lengthAdjust="spacingAndGlyphs">{{$env.API_TOKEN}}</text>
+<text x="830.8" y="311" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="847.6" y="311" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="329" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
+<text x="32.8" y="329" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">└──────────────────────────────────────────────────────────────────────────────────────────────┘</text>
 <text x="847.6" y="329" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="347" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="49.6" y="347" fill="#64748b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Body</text>
-<text x="167.2" y="347" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">(5</text>
-<text x="192.4" y="347" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">lines)</text>
 <text x="847.6" y="347" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="365" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="365" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">┌──────────────────────────────────────────────────────────────────────────────────────────────┐</text>
+<text x="49.6" y="365" fill="#64748b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Body</text>
+<text x="167.2" y="365" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">(5</text>
+<text x="192.4" y="365" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">lines)</text>
 <text x="847.6" y="365" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="383" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
-<text x="32.8" y="383" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
-<text x="58.0" y="383" fill="#cbd5e1" textLength="58.8" lengthAdjust="spacingAndGlyphs">"body":</text>
-<text x="125.2" y="383" fill="#cbd5e1" textLength="42.0" lengthAdjust="spacingAndGlyphs">"From</text>
-<text x="175.6" y="383" fill="#cbd5e1" textLength="117.6" lengthAdjust="spacingAndGlyphs">api-debugger",</text>
-<text x="830.8" y="383" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="32.8" y="383" fill="#64748b" textLength="806.4" lengthAdjust="spacingAndGlyphs">┌──────────────────────────────────────────────────────────────────────────────────────────────┐</text>
 <text x="847.6" y="383" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="401" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="32.8" y="401" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
@@ -135,7 +130,7 @@
 <text x="16.0" y="563" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">201</text>
 <text x="49.6" y="563" fill="#4ade80" textLength="58.8" lengthAdjust="spacingAndGlyphs">Created</text>
 <text x="116.8" y="563" fill="#4ade80" textLength="16.8" lengthAdjust="spacingAndGlyphs">in</text>
-<text x="142.0" y="563" fill="#4ade80" textLength="33.6" lengthAdjust="spacingAndGlyphs">21ms</text>
+<text x="142.0" y="563" fill="#4ade80" textLength="33.6" lengthAdjust="spacingAndGlyphs">25ms</text>
 <text x="16.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">2</text>
 <rect x="24.4" y="568" width="193.2" height="18" fill="#22d3ee"/>
 <text x="24.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Save</text>

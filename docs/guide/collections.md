@@ -23,6 +23,7 @@ A collection is a JSON file holding a name and a list of requests:
     {
       "id": "a1b2c3d4",
       "name": "List users",
+      "folder": "Users",
       "method": "GET",
       "url": "{{base}}/users?page=1",
       "headers": { "Accept": "application/json" }
@@ -45,12 +46,51 @@ A collection is a JSON file holding a name and a list of requests:
 - The file name is the collection's id. A new collection called *Users API* is saved as `users-api.json`.
 - Files are pretty-printed with a stable key order, so diffs stay small. Commit them, review them in pull requests, or write them by hand or from a script.
 - `body` is always text. JSON bodies are stored as a JSON string.
-- Optional: [`form`](#forms-and-file-uploads) instead of `body`, and [`checks` and `save`](./testing) for the response.
+- Optional: [`folder`](#folders), [`auth`](#authorization), [`form`](#forms-and-file-uploads) instead of `body`, and [`checks` and `save`](./testing) for the response.
 - A file that can't be read is skipped instead of stopping the TUI from starting.
 
 ### Creating and moving requests
 
 In the TUI, **F7** creates a request in the collection under the cursor. In the editor, typing a different collection name moves the request there, and a name that doesn't exist yet creates the collection. **F8** on a collection heading deletes the collection and its file, after asking.
+
+### Folders
+
+Set a request's **Folder** in the editor, such as `Users` or `Users/Admin`. The tree groups requests by it, and a folder exists as long as a request is in it. **F7** on a folder adds a request there, and **F8** deletes the folder with its requests, after asking.
+
+[`api-debugger run users-api/Users`](./testing) sends just that folder.
+
+## Authorization
+
+The editor's **Auth** field adds the right header or parameter when the request is sent:
+
+| Auth | Sends |
+| --- | --- |
+| <code v-pre>bearer {{token}}</code> | `Authorization: Bearer …` |
+| <code v-pre>basic ada:{{password}}</code> | `Authorization: Basic …`, encoded for you |
+| <code v-pre>apikey X-Api-Key: {{key}}</code> | The header `X-Api-Key` |
+| <code v-pre>apikey ?api_key={{key}}</code> | The query parameter `api_key` |
+| `none` | Nothing, even if the collection has an `auth` |
+
+To use one for every request, add it to the collection's file. Requests with their own `auth` keep theirs:
+
+```json
+{
+  "name": "Users API",
+  "auth": "bearer {{$env.API_TOKEN}}",
+  "requests": []
+}
+```
+
+A header you write yourself wins over `auth`. Its secret parts are masked wherever they show up, and it's dropped when a redirect leads to another origin. Requests from history or an imported curl command start with `none` in such a collection, because they may go to another host.
+
+## Cookies
+
+Cookies that a response sets are sent with later requests, like in a browser: only to the host that set them, and `Secure` ones only over https or to localhost. That's how a login keeps working in the TUI and in [`run`](./testing).
+
+- They are kept in memory only. They're gone when you quit, switch the environment or press <kbd>K</kbd>.
+- The Headers tab lists the names of the cookies that were sent. Values of `HttpOnly` cookies are masked everywhere.
+- A `Cookie` header in the request wins over a stored cookie with the same name.
+- `--no-cookies` turns this off. One-off CLI requests never keep cookies.
 
 ## Variables
 
@@ -126,6 +166,21 @@ The TUI starts without an environment unless you pass `--env`. Values [saved fro
 - The TUI asks before it uploads a file, naming the file and the destination.
 - History keeps file names, not their content, so a form can't be re-sent from there.
 
+## Import from OpenAPI
+
+```bash
+api-debugger import openapi.yaml
+```
+
+Reads OpenAPI 3 and Swagger 2, as JSON or YAML. Every operation becomes a request with:
+
+- its required parameters, using the documented example or a variable such as <code v-pre>{{id}}</code>
+- a sample body built from the schema
+- its first tag as the folder, and the description's authorization
+- a [check](./testing#checks) for the documented success status
+
+The server's address is saved as `base` in `environment.json`, or as `<name>_base` when `base` is already used for something else. Variables that still need a value are listed. References to other files are skipped.
+
 ## Import from Postman
 
 Export the collection as *Collection v2.1* (v2.0 works too), then:
@@ -135,7 +190,7 @@ api-debugger import Shop.postman_collection.json
 api-debugger import Staging.postman_environment.json
 ```
 
-- Requests, headers, bodies (raw, form, URL-encoded, GraphQL), path variables, and Bearer, Basic and API key authorization are taken over. Folders become part of the name: `Users / List`.
+- Folders, requests, headers, bodies (raw, form, URL-encoded, GraphQL), path variables, and Bearer, Basic and API key authorization are taken over.
 - A collection's variables are added to `environment.json` without changing what's there. A Postman environment becomes `environments/<name>.json`.
 - Scripts are never run or imported. The common test `pm.response.to.have.status(200)` becomes a [check](./testing#checks).
 - Anything left out is listed, and so are requests that hold secrets as plain text.

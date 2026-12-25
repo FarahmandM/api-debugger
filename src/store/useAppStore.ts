@@ -23,6 +23,9 @@ import { restrictPermissions } from '../core/files.js';
 import { buildFormData, formFiles, FormPart, parseFormLine, resolveForm } from '../core/form.js';
 import { CheckResult, checksStatus, parseCheck, parseSave, readSaved, runChecks } from '../core/checks.js';
 import { hasNoBody, withoutContentType } from '../core/runner.js';
+import { buildFolders, Folder, isFolder, isInFolder, normalizeFolder } from '../core/folders.js';
+import { parseAuth, withCollectionAuth } from '../core/auth.js';
+import { CookieJar } from '../core/cookies.js';
 import { envPlaceholders, literalSecrets } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
@@ -42,7 +45,8 @@ export { envPlaceholders, literalSecrets };
 export type TreeItem =
   /** `shown`: how many of its requests match the filter, while there is one. */
   | { type: 'collection'; collection: Collection; expanded: boolean; shown?: number }
-  | { type: 'request'; collection: Collection; request: SavedRequest }
+  | { type: 'folder'; collection: Collection; path: string; name: string; depth: number; count: number; expanded: boolean; shown?: number }
+  | { type: 'request'; collection: Collection; request: SavedRequest; depth: number }
   | { type: 'history-header'; count: number; expanded: boolean; shown?: number }
   | { type: 'history'; index: number; entry: LogData };
 
@@ -53,6 +57,8 @@ export interface EditorValues {
   url: string;
   headers: string;
   body: string;
+  folder?: string;
+  auth?: string;
   /** One field, check or saved value per line. */
   form?: string;
   checks?: string;
@@ -126,6 +132,8 @@ export interface AppState {
   toggleRedact: () => void;
   /** Switches to the next environment. */
   cycleEnvironment: () => Promise<void>;
+  /** Forgets the cookies that responses set. */
+  clearCookies: () => void;
   toggleHelp: () => void;
   setStatus: (text: string, tone?: StatusMessage['tone']) => void;
   send: () => Promise<void>;
@@ -147,6 +155,8 @@ export interface AppState {
 export interface StoreOptions {
   dataDir?: string;
   redact?: boolean;
+  /** Keep cookies between requests, in memory (default: true). */
+  cookies?: boolean;
   /** Environment to start with. */
   environment?: string;
   fetch?: typeof fetch;
@@ -174,16 +184,38 @@ function searchText(source: SavedRequest | LogData, redact: boolean): string {
   return text;
 }
 
+const folderKey = (collection: Collection, path: string) => `${collection.id}\n${path}`;
+
+/** Adds a collection's folders and requests, going into the folders that are open. */
+function addEntries(items: TreeItem[], collection: Collection, requests: SavedRequest[], isOpen: (path: string) => boolean, filtered = false) {
+  const inside = (list: SavedRequest[], path: string) => list.filter((r) => isInFolder(r, path)).length;
+  const add = (folder: Folder, depth: number) => {
+    for (const entry of folder.entries) {
+      if (!isFolder(entry)) items.push({ type: 'request', collection, request: entry, depth });
+      else {
+        const { name, path } = entry;
+        const expanded = isOpen(path);
+        items.push({
+          type: 'folder', collection, path, name, depth, expanded, count: inside(collection.requests, path),
+          ...(filtered ? { shown: inside(requests, path) } : {}),
+        });
+        if (expanded) add(entry, depth + 1);
+      }
+    }
+  };
+  add(buildFolders(requests), 1);
+}
+
 /** The tree with only what matches the filter; folders are open and empty ones left out. */
 function buildFilteredTree(state: Pick<AppState, 'collections' | 'history' | 'filter' | 'redact'>): TreeItem[] {
   const items: TreeItem[] = [];
   const matches = (source: SavedRequest | LogData, folder = '') =>
     matchesWords(`${folder} ${searchText(source, state.redact)}`, state.filter);
   for (const collection of state.collections) {
-    const requests = collection.requests.filter((r) => matches(r, collection.name));
+    const requests = collection.requests.filter((r) => matches(r, `${collection.name} ${r.folder ?? ''}`));
     if (!requests.length && !matchesWords(collection.name, state.filter)) continue;
     items.push({ type: 'collection', collection, expanded: true, shown: requests.length });
-    for (const request of requests) items.push({ type: 'request', collection, request });
+    addEntries(items, collection, requests, () => true, true);
   }
   // The index stays the one in the whole history.
   const entries = state.history.map((entry, index) => ({ type: 'history' as const, index, entry })).filter((h) => matches(h.entry));
@@ -199,9 +231,7 @@ function buildTree(state: Pick<AppState, 'collections' | 'history' | 'expanded' 
   for (const collection of state.collections) {
     const expanded = state.expanded[collection.id] ?? true;
     items.push({ type: 'collection', collection, expanded });
-    if (expanded) {
-      for (const request of collection.requests) items.push({ type: 'request', collection, request });
-    }
+    if (expanded) addEntries(items, collection, collection.requests, (path) => state.expanded[folderKey(collection, path)] ?? true);
   }
   const historyExpanded = state.expanded[HISTORY_ID] ?? true;
   items.push({ type: 'history-header', count: state.history.length, expanded: historyExpanded });
@@ -247,6 +277,8 @@ function editorValuesFrom(
       .map(([k, v]) => `${k}: ${v}`)
       .join('\n'),
     body,
+    folder: request?.folder ?? '',
+    auth: request?.auth ?? '',
     form: (request?.form ?? []).join('\n'),
     checks: (request?.checks ?? []).join('\n'),
     save: Object.entries(request?.save ?? {}).map(([name, source]) => `${name} = ${source}`).join('\n'),
@@ -295,6 +327,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
     // Requests the user allowed to send environment variables, this session only.
     const approvedEnv = new Set<string>();
+    const jar = options.cookies === false ? undefined : new CookieJar();
     let inFlight: AbortController | undefined;
 
     const focusItem = (predicate: (item: TreeItem) => boolean) => {
@@ -316,6 +349,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         t.type === before?.type &&
         (t.type === 'request' ? t.request === (before as typeof t).request
           : t.type === 'history' ? t.entry === (before as typeof t).entry
+          : t.type === 'folder' ? t.path === (before as typeof t).path && t.collection === (before as typeof t).collection
           : t.type === 'collection' ? t.collection === (before as typeof t).collection
           : true);
       const isRequest = (t: TreeItem) => t.type === 'request' || t.type === 'history';
@@ -387,9 +421,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       activate: () => {
         const item = get().selected();
         if (!item) return;
-        if (item.type === 'collection' || item.type === 'history-header') {
+        if (item.type === 'collection' || item.type === 'folder' || item.type === 'history-header') {
           if (get().filter) return; // folders stay open while filtering
-          const id = item.type === 'collection' ? item.collection.id : HISTORY_ID;
+          const id = item.type === 'collection' ? item.collection.id : item.type === 'folder' ? folderKey(item.collection, item.path) : HISTORY_ID;
           set((s) => ({ expanded: { ...s.expanded, [id]: !item.expanded } }));
         } else {
           set({ focus: 'right' });
@@ -401,14 +435,14 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const items = tree();
         const item = items[cursor];
         if (!item) return;
-        if ((item.type === 'collection' || item.type === 'history-header') && item.expanded && !get().filter) {
+        if ((item.type === 'collection' || item.type === 'folder' || item.type === 'history-header') && item.expanded && !get().filter) {
           get().activate();
           return;
         }
         // Jump to the parent header.
+        const depthOf = (t: TreeItem) => (t.type === 'folder' || t.type === 'request' ? t.depth : t.type === 'history' ? 1 : 0);
         for (let i = cursor - 1; i >= 0; i--) {
-          const t = items[i].type;
-          if ((item.type === 'request' && t === 'collection') || (item.type === 'history' && t === 'history-header')) {
+          if (depthOf(items[i]) < depthOf(item)) {
             set({ cursor: i, scroll: 0 });
             return;
           }
@@ -459,12 +493,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const order = [undefined, ...environments];
         const next = order[(order.indexOf(get().environment) + 1) % order.length];
         try {
-          // Saved values are dropped: a staging token must not go to production.
+          // Saved values and cookies are dropped: a staging token must not go to production.
           set({ vars: await loadEnvironment(dataDir, next), environment: next });
+          jar?.clear();
           get().setStatus(next ? `Environment: ${next}` : 'No environment: only environment.json is used', 'info');
         } catch (err) {
           fail(err);
         }
+      },
+      clearCookies: () => {
+        const count = jar?.size ?? 0;
+        jar?.clear();
+        get().setStatus(jar ? `Cleared ${count} cookie${count === 1 ? '' : 's'}` : 'Cookies are off (--no-cookies)', 'info');
       },
       toggleHelp: () => set((s) => ({ mode: s.mode === 'help' ? 'browse' : 'help' })),
       setStatus: (text, tone = 'info') => set({ status: { text, tone } }),
@@ -481,13 +521,21 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let usesEnv = false;
         let parts: FormPart[] | undefined;
         let uploads: string[] = [];
-        const saved = item.type === 'request' ? item.request : undefined;
+        const saved = item.type === 'request' ? withCollectionAuth(item.collection, item.request) : undefined;
+        let authHeader: string | undefined;
 
         if (item.type === 'request') {
-          const resolved = resolveRequest(item.request, get().vars);
-          ({ method, url, headers, body } = resolved);
+          let authSecrets: string[];
+          try {
+            ({ method, url, headers, body, authHeader, authSecrets } = resolveRequest(saved!, get().vars));
+          } catch (err) {
+            fail(err);
+            return;
+          }
+          if (!saved!.url.trim()) url = ''; // nothing but an API key parameter
+          set((s) => ({ secretValues: [...new Set([...s.secretValues, ...authSecrets])] }));
           key = resultKey(item.collection.id, item.request.id);
-          if (containsRedacted(url) || containsRedacted(headers) || containsRedacted(body)) {
+          if (containsRedacted([url, headers, body, saved!.auth, authSecrets])) {
             get().setStatus('This request still contains [REDACTED]. Press F4 and fill in the real value or a {{variable}}.', 'error');
             return;
           }
@@ -495,7 +543,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           // A collection from someone else (e.g. a cloned repository) could use
           // {{$env.NAME}} to send your environment's secrets to any host: ask first.
           // The same goes for files it uploads.
-          const names = envPlaceholders(item.request);
+          const names = envPlaceholders(saved!);
           if (item.request.form && !hasNoBody(method)) {
             try {
               parts = resolveForm(item.request.form, get().vars);
@@ -598,8 +646,11 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           fetch: options.fetch,
           timeout: options.timeout ?? 30000,
           // Variables and files go only to the origin you approved, not wherever it redirects.
+          cookies: jar,
+          sensitiveHeaders: authHeader ? [authHeader] : [],
           crossOriginRedirects: usesEnv || uploads.length ? 'stop' : 'follow',
         });
+        if (jar) set((s) => ({ secretValues: [...new Set([...s.secretValues, ...jar.secrets()])] }));
         // Before anything is shown or stored: a saved token must be masked there too.
         const captured = !error && saved?.save ? readSaved(saved.save, data) : undefined;
         if (captured) {
@@ -676,11 +727,14 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           });
         } else if (item.type === 'history') {
           const { request } = item.entry;
+          const target = get().collections[0];
           set({
             mode: 'edit',
             editor: {
-              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', {
+              initial: editorValuesFrom(target?.name ?? 'Default', {
                 ...request,
+                // It holds what was sent already, and may go to another host than the collection's.
+                ...(target?.auth ? { auth: 'none' } : {}),
                 name: nameFor(request.method, request.url),
                 ...(request.form ? { body: undefined, form: formFromLog(request.body) } : { form: undefined }),
               }),
@@ -695,12 +749,13 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       newRequest: () => {
         const item = get().selected();
         const collectionName =
-          item?.type === 'collection' || item?.type === 'request'
+          item?.type === 'collection' || item?.type === 'folder' || item?.type === 'request'
             ? item.collection.name
             : (get().collections[0]?.name ?? 'Default');
+        const folder = item?.type === 'folder' ? item.path : item?.type === 'request' ? item.request.folder : undefined;
         set({
           mode: 'edit',
-          editor: { initial: editorValuesFrom(collectionName, { name: 'New request', method: 'GET' }), target: null },
+          editor: { initial: editorValuesFrom(collectionName, { name: 'New request', method: 'GET', folder }), target: null },
         });
       },
 
@@ -724,7 +779,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         try {
           const command = toCurl(
             // The same request F2 sends: no body with GET and HEAD.
-            { method, url: source.url, headers: source.headers, body: method === 'GET' || method === 'HEAD' ? undefined : (body as string | undefined), form },
+            { auth: saved ? withCollectionAuth(item.collection, item.request).auth : undefined, method, url: source.url, headers: source.headers, body: method === 'GET' || method === 'HEAD' ? undefined : (body as string | undefined), form },
             // History holds text as it was sent, so a placeholder left in it wasn't a variable.
             { vars: saved ? get().vars : {}, env: saved, redact: get().redact }
           );
@@ -746,7 +801,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           const { request, notes } = parseCurl(command);
           const item = get().selected();
           const collection =
-            item?.type === 'collection' || item?.type === 'request' ? item.collection.name : (get().collections[0]?.name ?? 'Default');
+            item?.type === 'collection' || item?.type === 'folder' || item?.type === 'request' ? item.collection.name : (get().collections[0]?.name ?? 'Default');
+          // The command goes to any host, which must not get the collection's credentials.
+          if (!request.auth && get().collections.find((c) => c.name === collection)?.auth) request.auth = 'none';
           set({
             mode: 'edit',
             editor: { initial: editorValuesFrom(collection, { ...request, name: nameFor(request.method, request.url) }), target: null },
@@ -776,9 +833,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           return false;
         }
         const form = nonEmptyLines(values.form);
+        const auth = values.auth?.trim();
+        const folder = normalizeFolder(values.folder ?? '');
         const checks = nonEmptyLines(values.checks);
         let save: Record<string, string>;
         try {
+          if (auth) parseAuth(auth);
           form.forEach(parseFormLine);
           checks.forEach(parseCheck);
           save = Object.fromEntries(nonEmptyLines(values.save).map(parseSave));
@@ -799,9 +859,11 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           const request: SavedRequest = {
             id: requestId,
             name,
+            ...(folder ? { folder } : {}),
             method,
             url: values.url.trim(),
             headers,
+            ...(auth ? { auth } : {}),
             ...(values.body.trim() ? { body: values.body } : {}),
             ...(form.length ? { form } : {}),
             ...(checks.length ? { checks } : {}),
@@ -825,7 +887,15 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             }
           }
 
-          set((s) => ({ mode: 'browse', editor: null, expanded: { ...s.expanded, [target!.id]: true } }));
+          set((s) => ({
+            mode: 'browse',
+            editor: null,
+            expanded: {
+              ...s.expanded,
+              [target!.id]: true,
+              ...Object.fromEntries(folder.split('/').map((_, i, all) => [folderKey(target!, all.slice(0, i + 1).join('/')), true])),
+            },
+          }));
           focusItem((t) => t.type === 'request' && t.request.id === requestId && t.collection.id === target!.id);
           const plain = literalSecrets(request);
           if (plain.length) {
@@ -858,6 +928,19 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
                 if (!current) return;
                 await persistCollection({ ...current, requests: current.requests.filter((r) => r.id !== item.request.id) });
                 finish(`Deleted "${item.request.name}"`);
+              },
+            },
+          });
+        } else if (item.type === 'folder') {
+          set({
+            mode: 'confirm',
+            confirm: {
+              message: `Delete folder "${item.path}" and its ${item.count} request(s)?`,
+              onYes: async () => {
+                const current = get().collections.find((c) => c.id === item.collection.id);
+                if (!current) return;
+                await persistCollection({ ...current, requests: current.requests.filter((r) => !isInFolder(r, item.path)) });
+                finish(`Deleted folder "${item.path}"`);
               },
             },
           });

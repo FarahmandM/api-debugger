@@ -30,6 +30,7 @@
 - 🔌 **Framework middleware**: drop-in integrations for Express, Fastify and Axios.
 - 📦 **Local-first**: no cloud, no accounts, no tracking. Collections are plain JSON files you can commit.
 - 🧩 **Variables**: `{{name}}` placeholders from `environment.json` and `{{$env.NAME}}` from your shell.
+- 🧪 **API tests**: folders, environments, authorization, cookies and checks, run in CI with one command. Import OpenAPI, Postman and cURL.
 - 🎯 **Works anywhere**: containers, SSH sessions and CI.
 
 Requires Node.js 22.12 or newer.
@@ -77,6 +78,7 @@ api-debugger --dir examples/.api-debugger
 | `F8` / `d` / `Del` | Delete a request, collection or history entry (asks first) |
 | `F9` / `r` | Show or mask secrets |
 | `E` | Switch environment (`environments/*.json`) |
+| `K` | Clear cookies |
 | `F10` / `q` / `Ctrl+C` | Quit |
 
 In the editor, `Tab` / `Shift+Tab` (or `↑ ↓`) move between fields, `Enter` adds a line in the Headers and Body fields, `←/→` on the Method field cycles through common methods, `F2` / `Ctrl+S` saves and `Esc` cancels. Typing a new collection name creates that collection.
@@ -151,7 +153,7 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 
 ```bash
 api-debugger run users-api --env staging --allow-env API_TOKEN
-api-debugger import Shop.postman_collection.json   # bring your Postman collections
+api-debugger import openapi.yaml                   # or a Postman collection
 ```
 
 Saved requests can have `checks` (`"status == 200"`, `"json.items.length > 0"`) and `save` response values for the next request (`"token": "json.access_token"`). `run` exits with `1` when something fails, and sends no environment variable or file you haven't allowed. **Full guide → [Run & test](https://api-debugger.js.org/guide/testing)**

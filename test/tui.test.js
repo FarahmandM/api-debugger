@@ -181,9 +181,11 @@ test('TUI creates a request with the editor and saves it to disk', async () => {
 
     // Collection field: replace "Default" with "Demo".
     await press('\x15', 'Demo', 'tab');
+    await press(' Tools / Net ', 'tab');
     await press('\x15', 'Ping', 'tab');
     await press('right', 'tab'); // GET -> POST
     await press('http://localhost/ping', 'tab');
+    await press('bearer {{token}}', 'tab');
     await press('Accept: application/json', 'enter', 'X-Trace: 1', 'tab');
     await press('{"hello":"world"}');
     await press('f2');
@@ -196,6 +198,8 @@ test('TUI creates a request with the editor and saves it to disk', async () => {
     await until(async () => (await readJson(file))?.requests?.length === 1);
     const saved = await readJson(file);
     assert.equal(saved.name, 'Demo');
+    assert.equal(saved.requests[0].folder, 'Tools/Net');
+    assert.equal(saved.requests[0].auth, 'bearer {{token}}');
     assert.equal(saved.requests[0].method, 'POST');
     assert.equal(saved.requests[0].url, 'http://localhost/ping');
     assert.deepEqual(saved.requests[0].headers, { Accept: 'application/json', 'X-Trace': '1' });
@@ -213,7 +217,7 @@ test('TUI edits, cancels, and deletes with confirmation', async () => {
     await press('esc');
     await screen(ui, /Edit request/, { not: true });
 
-    await press('f4', 'tab', 'tab', 'tab', 'tab', 'enter', 'X-New: yes', 'f2');
+    await press('f4', 'tab', 'tab', 'tab', 'tab', 'tab', 'tab', 'enter', 'X-New: yes', 'f2');
     const file = path.join(dir, 'collections', 'users-api.json');
     await until(async () => 'X-New' in ((await readJson(file))?.requests?.[0]?.headers ?? {}));
     let saved = await readJson(file);

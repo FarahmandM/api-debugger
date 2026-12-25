@@ -4,6 +4,7 @@
 
 ```bash
 api-debugger run users-api                 # a collection, by id or name
+api-debugger run users-api/Users           # one folder
 api-debugger run users-api/Login           # one request
 api-debugger run users-api --env staging   # with an environment
 ```
@@ -84,6 +85,7 @@ A request that sends either is not sent if a response changed its host or file, 
 | `-e, --env <name>` | [Environment](./collections#environments) to use |
 | `--allow-env <names>` | Environment variables the requests may send |
 | `--allow-upload` | Allow file uploads from the current folder |
+| `--no-cookies` | Don't keep [cookies](./collections#cookies) between the requests |
 | `--bail` | Stop after the first failure |
 | `-t, --timeout <ms>` | Abort each request after this long (default 30000) |
 | `-o, --output <file>` | Append the exchanges to a JSON log file (redacted unless `--no-redact`) |

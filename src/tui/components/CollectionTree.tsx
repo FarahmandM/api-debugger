@@ -26,14 +26,16 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
 }) => {
   const highlight = selected ? { inverse: active, underline: !active } : {};
 
-  if (item.type === 'collection' || item.type === 'history-header') {
+  if (item.type === 'collection' || item.type === 'folder' || item.type === 'history-header') {
     const arrow = item.expanded ? '▾' : '▸';
     const label =
       item.type === 'collection'
         ? `${arrow} ${clean(item.collection.name)} (${count(item.collection.requests.length, item.shown)})`
-        : `${arrow} History (${count(item.count, item.shown)})`;
+        : item.type === 'folder'
+          ? `${'  '.repeat(item.depth)}${arrow} ${clean(item.name)} (${count(item.count, item.shown)})`
+          : `${arrow} History (${count(item.count, item.shown)})`;
     return (
-      <Text bold color={item.type === 'collection' ? 'cyanBright' : 'gray'} {...highlight} wrap="truncate-end">
+      <Text bold={item.type !== 'folder'} color={item.type === 'history-header' ? 'gray' : 'cyanBright'} {...highlight} wrap="truncate-end">
         {truncate(label, width).padEnd(width)}
       </Text>
     );
@@ -41,11 +43,14 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
 
   if (item.type === 'request') {
     const method = item.request.method.padEnd(7);
+    // Deep folders still leave room for the name.
+    const indent = '  '.repeat(Math.min(item.depth, Math.max(1, Math.floor(width / 6))));
+    const rest = width - indent.length - method.length;
     return (
       <Text {...highlight} wrap="truncate-end">
-        {'  '}
+        {indent}
         <Text color={methodColor(item.request.method)}>{method}</Text>
-        {truncate(clean(item.request.name), width - 9).padEnd(Math.max(0, width - 9))}
+        {truncate(clean(item.request.name), rest).padEnd(Math.max(0, rest))}
       </Text>
     );
   }

@@ -136,7 +136,7 @@ test('run: saved values reach later requests, checks decide the exit code', asyn
   assert.match(one.text, /1 passed/);
   const none = io();
   assert.equal(await runCollectionCommand('zzz', { dir }, none), 1);
-  assert.match(none.text, /no collection or request "zzz". Collections: api/);
+  assert.match(none.text, /no collection, folder or request "zzz". Collections: api/);
 });
 
 test('run: a collection cannot send variables or files without permission, or to a host a response picks', async (t) => {
@@ -235,16 +235,17 @@ test('Postman collections are imported without running anything', async () => {
       { name: 'Simple', request: 'http://a.test/simple' },
     ],
   };
-  const { requests, variables, notes, kind } = L.parsePostman(JSON.stringify(collection));
+  const { requests, variables, notes, kind, auth } = L.parsePostman(JSON.stringify(collection));
   assert.equal(kind, 'collection');
   const by = Object.fromEntries(requests.map(({ id, ...r }) => [r.name, r]));
-  assert.deepEqual(by['Users / Get'], { name: 'Users / Get', method: 'GET', url: '{{base_url}}/users/7/:other?a=1', headers: { Authorization: 'Bearer {{api_token}}' }, checks: ['status == 200'] });
-  assert.deepEqual(by['Users / Create'].headers, { 'Content-Type': 'application/json' });
-  assert.equal(by.Upload.url, 'http://a.test/up?k=v');
+  assert.deepEqual(by.Get, { name: 'Get', folder: 'Users', method: 'GET', url: '{{base_url}}/users/7/:other?a=1', headers: {}, checks: ['status == 200'] });
+  assert.equal(auth, 'bearer {{api_token}}');
+  assert.deepEqual([by.Create.headers, by.Create.auth], [{ 'Content-Type': 'application/json' }, 'none']);
+  assert.deepEqual([by.Upload.url, by.Upload.auth], ['http://a.test/up', 'apikey ?k=v']);
   assert.deepEqual(by.Upload.form, ['a=1', 'f=@a.png', 'f=@b.png']);
   assert.equal(by.Form.url, 'https://a.test/x');
   assert.equal(by.Form.body, 'q=a+b%26{{v}}');
-  assert.equal(by.Form.headers.Authorization, 'Basic dTpw');
+  assert.equal(by.Form.auth, 'basic u:p');
   assert.equal(by.Simple.method, 'GET');
   assert.equal(variables.base_url, 'http://a.test');
   assert.match(notes.join('\n'), /scripts were not imported[\s\S]*\$guid/);
