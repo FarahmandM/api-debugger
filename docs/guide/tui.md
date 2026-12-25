@@ -41,6 +41,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F7</kbd> <kbd>n</kbd> | New request |
 | <kbd>F8</kbd> <kbd>d</kbd> <kbd>Del</kbd> | Delete the request, collection or history entry |
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
+| <kbd>E</kbd> | Switch [environment](./collections#environments) |
 | <kbd>F10</kbd> <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
 
 ::: tip No function keys?
@@ -88,7 +89,7 @@ curl 'https://api.example.com/users' \
 **F6** opens a box to paste a `curl` command into, such as one from API documentation or your browser's *Copy as cURL* (bash or cmd). <kbd>F2</kbd> then opens it in the editor, where you check it before saving. Nothing is run or sent, and no file is read.
 
 - Shell variables like `$TOKEN` become <code v-pre>{{$env.TOKEN}}</code>.
-- Anything that can't be taken over, such as `-k`, a proxy or a body from a file (`-d @file`), is named in the status line. File uploads (`-F`, `-T`) are refused.
+- Anything that can't be taken over, such as `-k`, a proxy or a body from a file (`-d @file`), is named in the status line. Forms with file uploads (`-F`) work; `-T` is refused.
 
 ## Editing requests
 
@@ -104,6 +105,9 @@ curl 'https://api.example.com/users' \
 | URL | `http://` is added when there is no scheme. <code v-pre>{{variables}}</code> are filled in when sending |
 | Headers | One `Name: value` per line |
 | Body | Any text, usually JSON. Not sent with `GET` or `HEAD` |
+| Form | [Form fields and file uploads](./collections#forms-and-file-uploads), one per line, instead of a body |
+| Checks | [What the response must be like](./testing#checks), one per line |
+| Save | [Response values to keep as variables](./testing#use-a-response-in-the-next-request), e.g. `token = json.access_token` |
 
 In the editor:
 

@@ -26,6 +26,8 @@ export interface LogRequest {
   url: string;
   headers: Record<string, string>;
   body?: unknown;
+  /** Set when the body was a multipart form: `body` then holds its fields, with files as `[file name]`. */
+  form?: true;
 }
 
 export interface LogResponse {
@@ -54,6 +56,12 @@ export interface SavedRequest {
   url: string;
   headers: Record<string, string>;
   body?: string;
+  /** Multipart form fields as in curl's `-F`: `name=value` or `name=@path/to/file`. Sent instead of `body`. */
+  form?: string[];
+  /** What the response must be like, e.g. `status == 200` or `json.id exists`. */
+  checks?: string[];
+  /** Response values to keep as variables for later requests, e.g. `{ "token": "json.access_token" }`. */
+  save?: Record<string, string>;
 }
 
 export interface Collection {

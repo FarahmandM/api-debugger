@@ -16,10 +16,14 @@ import {
   redactUrl,
   redactValues,
 } from '../core/redactor.js';
-import { envNames, loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
+import { listEnvironments, loadEnvironment, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
+import { buildFormData, formFiles, FormPart, parseFormLine, resolveForm } from '../core/form.js';
+import { CheckResult, checksStatus, parseCheck, parseSave, readSaved, runChecks } from '../core/checks.js';
+import { hasNoBody, withoutContentType } from '../core/runner.js';
+import { envPlaceholders, literalSecrets } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
 import { matchesWords } from '../tui/search.js';
@@ -33,49 +37,7 @@ export const MAX_HISTORY = 200;
 /** Bodies larger than this are replaced by a placeholder in history.json. */
 export const MAX_HISTORY_BODY_BYTES = 256 * 1024;
 
-/** Names of the `{{$env.NAME}}` placeholders in a request. */
-export function envPlaceholders(request: SavedRequest): string[] {
-  return envNames([request.url, ...Object.entries(request.headers).flat(), request.body ?? ''].join('\n'));
-}
-
-/**
- * Where a request stores a secret as plain text instead of a placeholder:
- * sensitive headers, query parameters or JSON fields with a literal value,
- * and values that look like well-known secrets. Used to warn when saving.
- */
-export function literalSecrets(request: SavedRequest): string[] {
-  const found: string[] = [];
-  const literal = (v: unknown) => !(typeof v === 'string' && /\{\{[^}]+\}\}/.test(v)) && v !== '' && v !== undefined;
-  for (const [name, value] of Object.entries(request.headers)) {
-    if ((isSensitiveHeader(name) && literal(value)) || redactSecretsInText(value) !== value) found.push(name);
-  }
-  const strip = (t: string) => t.replace(/\{\{[^}]+\}\}/g, '');
-  if (redactUrl(strip(request.url)) !== strip(request.url)) {
-    try {
-      const params = new URL(request.url.replace(/^\{\{[^}]+\}\}/, 'http://x')).searchParams;
-      for (const [k, v] of params) if (isSensitiveField(k) && literal(v)) found.push(`?${k}`);
-    } catch {
-      /* not a URL yet */
-    }
-    if (!found.some((f) => f.startsWith('?')) && redactSecretsInText(strip(request.url)) !== strip(request.url)) found.push('URL');
-  }
-  if (request.body) {
-    const walk = (v: unknown, depth: number) => {
-      if (!v || typeof v !== 'object' || depth > 50) return;
-      for (const [k, inner] of Object.entries(v)) {
-        if (isSensitiveField(k) && literal(inner) && (typeof inner !== 'object' || inner === null)) found.push(k);
-        else walk(inner, depth + 1);
-      }
-    };
-    try {
-      walk(JSON.parse(request.body), 0);
-    } catch {
-      /* not JSON */
-    }
-    if (redactSecretsInText(strip(request.body)) !== strip(request.body) && !found.includes('body')) found.push('body');
-  }
-  return [...new Set(found)];
-}
+export { envPlaceholders, literalSecrets };
 
 export type TreeItem =
   /** `shown`: how many of its requests match the filter, while there is one. */
@@ -91,6 +53,10 @@ export interface EditorValues {
   url: string;
   headers: string;
   body: string;
+  /** One field, check or saved value per line. */
+  form?: string;
+  checks?: string;
+  save?: string;
 }
 
 export interface EditorState {
@@ -108,7 +74,13 @@ export interface AppState {
   dataDir: string;
   collections: Collection[];
   history: LogData[];
+  /** Values for `{{name}}`: the files' variables plus what responses saved. */
   vars: Variables;
+  /** Names in `environments/`, and the active one (undefined: only environment.json). */
+  environments: string[];
+  environment: string | undefined;
+  /** Check results of the last send, keyed like `results`. */
+  checkResults: Record<string, CheckResult[]>;
   /** Last exchange per saved request, keyed by `collectionId/requestId`. */
   results: Record<string, LogData>;
   expanded: Record<string, boolean>;
@@ -152,6 +124,8 @@ export interface AppState {
   setView: (view: InspectorView) => void;
   scrollBy: (delta: number) => void;
   toggleRedact: () => void;
+  /** Switches to the next environment. */
+  cycleEnvironment: () => Promise<void>;
   toggleHelp: () => void;
   setStatus: (text: string, tone?: StatusMessage['tone']) => void;
   send: () => Promise<void>;
@@ -173,6 +147,8 @@ export interface AppState {
 export interface StoreOptions {
   dataDir?: string;
   redact?: boolean;
+  /** Environment to start with. */
+  environment?: string;
   fetch?: typeof fetch;
   timeout?: number;
   /** Puts text on the clipboard (replaced in tests). */
@@ -244,6 +220,14 @@ function nameFor(method: string, url: string): string {
   }
 }
 
+/** Form lines for a form in history, which only keeps the names of its files. */
+const formFromLog = (body: unknown): string[] =>
+  Object.entries(body && typeof body === 'object' ? body : {}).flatMap(([name, value]) =>
+    (Array.isArray(value) ? value : [value]).map((v) => `${name}=${String(v).replace(/^\[file ([\s\S]*)\]$/, '@$1')}`)
+  );
+
+const nonEmptyLines = (text = '') => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
 function editorValuesFrom(
   collection: string,
   request?: Partial<Omit<SavedRequest, 'body'>> & { body?: unknown }
@@ -263,6 +247,9 @@ function editorValuesFrom(
       .map(([k, v]) => `${k}: ${v}`)
       .join('\n'),
     body,
+    form: (request?.form ?? []).join('\n'),
+    checks: (request?.checks ?? []).join('\n'),
+    save: Object.entries(request?.save ?? {}).map(([name, source]) => `${name} = ${source}`).join('\n'),
   };
 }
 
@@ -343,6 +330,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       collections: [],
       history: [],
       vars: {},
+      environments: [],
+      environment: options.environment,
+      checkResults: {},
       results: {},
       expanded: {},
       cursor: 0,
@@ -366,13 +356,15 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           { path: dataDir, dir: true },
           { path: collectionsStore.dir, dir: true },
           { path: historyFile },
+          { path: path.join(dataDir, 'environments'), dir: true },
         ]);
-        const [collections, stored, vars] = await Promise.all([
+        const [collections, stored, vars, environments] = await Promise.all([
           collectionsStore.list(),
           loadHistory(historyFile),
-          loadEnvironment(dataDir),
+          loadEnvironment(dataDir, options.environment),
+          listEnvironments(dataDir),
         ]);
-        set({ collections, history: [...stored].reverse(), vars, cursor: 0 });
+        set({ collections, history: [...stored].reverse(), vars, environments, cursor: 0 });
         const { unreadable } = collectionsStore;
         if (unreadable.length) {
           get().setStatus(`Not valid collection files, left unchanged: ${unreadable.join(', ')}`, 'warning');
@@ -453,6 +445,27 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         set({ redact });
         get().setStatus(redact ? 'Secrets are masked' : 'Secrets are visible', 'info');
       },
+      cycleEnvironment: async () => {
+        if (get().sending) {
+          get().setStatus('Wait for the request to finish before switching', 'info');
+          return;
+        }
+        const environments = await listEnvironments(dataDir);
+        set({ environments });
+        if (!environments.length) {
+          get().setStatus(`No environments yet. Create ${path.join(dataDir, 'environments', 'dev.json')}`, 'info');
+          return;
+        }
+        const order = [undefined, ...environments];
+        const next = order[(order.indexOf(get().environment) + 1) % order.length];
+        try {
+          // Saved values are dropped: a staging token must not go to production.
+          set({ vars: await loadEnvironment(dataDir, next), environment: next });
+          get().setStatus(next ? `Environment: ${next}` : 'No environment: only environment.json is used', 'info');
+        } catch (err) {
+          fail(err);
+        }
+      },
       toggleHelp: () => set((s) => ({ mode: s.mode === 'help' ? 'browse' : 'help' })),
       setStatus: (text, tone = 'info') => set({ status: { text, tone } }),
 
@@ -466,6 +479,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let body: string | undefined;
         let key: string | undefined;
         let usesEnv = false;
+        let parts: FormPart[] | undefined;
+        let uploads: string[] = [];
+        const saved = item.type === 'request' ? item.request : undefined;
 
         if (item.type === 'request') {
           const resolved = resolveRequest(item.request, get().vars);
@@ -478,8 +494,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
           // A collection from someone else (e.g. a cloned repository) could use
           // {{$env.NAME}} to send your environment's secrets to any host: ask first.
+          // The same goes for files it uploads.
           const names = envPlaceholders(item.request);
-          if (names.length) {
+          if (item.request.form && !hasNoBody(method)) {
+            try {
+              parts = resolveForm(item.request.form, get().vars);
+            } catch (err) {
+              fail(err);
+              return;
+            }
+            uploads = formFiles(parts);
+          }
+          if (names.length || uploads.length) {
             // Approval is per origin (scheme + host + port): approving
             // https://api.example.com doesn't approve plain http.
             let host = url;
@@ -491,12 +517,21 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             // Tied to the values too (as a hash, so they aren't kept around in
             // another form): if one changes, you're asked again.
             const valueHash = createHash('sha256').update(JSON.stringify(names.map((n) => process.env[n] ?? null))).digest('hex');
-            const approval = `${key}\n${host}\n${names.join(',')}\n${valueHash}`;
+            const approval = `${key}\n${host}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}`;
             if (!approvedEnv.has(approval)) {
+              const message = [
+                names.length ? `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '',
+                uploads.length ? `${names.length ? 'and upload' : 'Upload'} ${uploads.join(', ')}` : '',
+              ].filter(Boolean).join(' ') + ` to ${host}?`;
+              // It has to fit on the screen to be a real question.
+              if (message.length > 800) {
+                get().setStatus('Not sent: this request uses too many environment variables or files to ask about', 'error');
+                return;
+              }
               set({
                 mode: 'confirm',
                 confirm: {
-                  message: `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')} to ${host}?`,
+                  message,
                   onYes: async () => {
                     approvedEnv.add(approval);
                     await get().send();
@@ -505,12 +540,16 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
               });
               return;
             }
-            usesEnv = true;
+            usesEnv = names.length > 0;
             const values = names.map((n) => process.env[n]).filter((v): v is string => !!v);
             set((s) => ({ secretValues: [...new Set([...s.secretValues, ...values])] }));
           }
         } else if (item.type === 'history') {
           const req = item.entry.request;
+          if (req.form) {
+            get().setStatus("A form can't be sent again from history. Save it to a collection (F4), or send the saved request.", 'error');
+            return;
+          }
           // Everything that is sent is checked: URL, header names and values, body.
           if (containsRedacted(req.url) || containsRedacted(req.headers) || containsRedacted(req.body)) {
             get().setStatus('This entry has masked secrets. Save it to a collection (F4) and fill them in first.', 'error');
@@ -540,16 +579,40 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const shownUrl = get().redact ? redactValues(redactUrl(url), get().secretValues) : url;
         set({ sending: true, status: { text: `Sending ${method} ${shownUrl}…`, tone: 'info' } });
         inFlight = new AbortController();
+        let formData: FormData | undefined;
+        try {
+          if (parts) {
+            formData = await buildFormData(parts);
+            headers = withoutContentType(headers);
+          }
+        } catch (err) {
+          set({ sending: false });
+          fail(err);
+          return;
+        }
         const { data, error } = await executeRequest(url, {
           signal: inFlight.signal,
           method,
           headers,
-          body: sendBody,
+          body: formData ?? sendBody,
           fetch: options.fetch,
           timeout: options.timeout ?? 30000,
-          // Environment variables go only to the origin you approved, not wherever it redirects.
-          crossOriginRedirects: usesEnv ? 'stop' : 'follow',
+          // Variables and files go only to the origin you approved, not wherever it redirects.
+          crossOriginRedirects: usesEnv || uploads.length ? 'stop' : 'follow',
         });
+        // Before anything is shown or stored: a saved token must be masked there too.
+        const captured = !error && saved?.save ? readSaved(saved.save, data) : undefined;
+        if (captured) {
+          set((s) => ({
+            vars: { ...s.vars, ...captured.values },
+            secretValues: [...new Set([...s.secretValues, ...captured.secrets])],
+          }));
+        }
+        const checks = !error && saved?.checks ? runChecks(saved.checks, data, get().vars) : [];
+        if (key) {
+          const resultId = key;
+          set((s) => ({ checkResults: { ...s.checkResults, [resultId]: checks } }));
+        }
         set((s) => ({
           results: key ? { ...s.results, [key]: data } : s.results,
           view: 'response',
@@ -562,7 +625,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           if (stillThere) focusItem((t) => t.type === 'history' && t.index === 0);
           const location = data.response.headers.location;
           let stoppedAt: string | undefined;
-          if (usesEnv && location && data.response.status >= 300 && data.response.status < 400) {
+          if ((usesEnv || uploads.length) && location && data.response.status >= 300 && data.response.status < 400) {
             try {
               const next = new URL(location, url);
               if (next.origin !== new URL(url).origin) stoppedAt = next.host;
@@ -575,10 +638,21 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             const shown = get().redact ? redactValues(redactLog(data).error ?? error.message, get().secretValues) : error.message;
             get().setStatus(shown, 'error');
           } else if (stoppedAt) {
-            get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends environment variables`, 'warning');
+            get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends ${usesEnv ? 'environment variables' : 'files'}`, 'warning');
           } else if (historyError) {
             get().setStatus(`${data.response.status}, but history was not saved: ${historyError.message}`, 'warning');
-          } else get().setStatus(`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, data.response.status >= 400 ? 'error' : 'success');
+          } else if (captured?.missing.length) {
+            get().setStatus(`${data.response.status}, but not in the response, so not saved: ${captured.missing.join(', ')}`, 'warning');
+          } else {
+            const failed = checks.filter((c) => !c.ok).length;
+            const names = Object.keys(captured?.values ?? {});
+            const extra = [
+              checks.length ? (failed ? `${failed} of ${checks.length} checks failed` : `${checks.length} check${checks.length > 1 ? 's' : ''} passed`) : '',
+              names.length ? `saved ${names.map((n) => `{{${n}}}`).join(', ')}` : '',
+            ].filter(Boolean);
+            const bad = failed > 0 || (data.response.status >= 400 && !checksStatus(saved?.checks ?? []));
+            get().setStatus([`${data.response.status} ${data.response.statusText} in ${data.duration}ms`, ...extra].join(' · '), bad ? 'error' : 'success');
+          }
         } finally {
           // Only finish once history is saved and the status is set, so a key
           // pressed meanwhile can't be overwritten by this request's result.
@@ -605,7 +679,11 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           set({
             mode: 'edit',
             editor: {
-              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', { ...request, name: nameFor(request.method, request.url) }),
+              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', {
+                ...request,
+                name: nameFor(request.method, request.url),
+                ...(request.form ? { body: undefined, form: formFromLog(request.body) } : { form: undefined }),
+              }),
               target: null,
             },
           });
@@ -637,11 +715,16 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const saved = item.type === 'request';
         const source = saved ? item.request : item.entry.request;
         const method = source.method.toUpperCase();
+        if (!saved && item.entry.request.form) {
+          get().setStatus("A form can't be copied from history, which doesn't keep its files. Copy the saved request instead.", 'error');
+          return;
+        }
+        const form = saved && !hasNoBody(method) ? item.request.form : undefined;
         const body = source.body === undefined || typeof source.body === 'string' ? source.body : JSON.stringify(source.body);
         try {
           const command = toCurl(
             // The same request F2 sends: no body with GET and HEAD.
-            { method, url: source.url, headers: source.headers, body: method === 'GET' || method === 'HEAD' ? undefined : (body as string | undefined) },
+            { method, url: source.url, headers: source.headers, body: method === 'GET' || method === 'HEAD' ? undefined : (body as string | undefined), form },
             // History holds text as it was sent, so a placeholder left in it wasn't a variable.
             { vars: saved ? get().vars : {}, env: saved, redact: get().redact }
           );
@@ -692,6 +775,18 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           fail(err);
           return false;
         }
+        const form = nonEmptyLines(values.form);
+        const checks = nonEmptyLines(values.checks);
+        let save: Record<string, string>;
+        try {
+          form.forEach(parseFormLine);
+          checks.forEach(parseCheck);
+          save = Object.fromEntries(nonEmptyLines(values.save).map(parseSave));
+          if (form.length && values.body.trim()) throw new Error('Use either Body or Form, not both');
+        } catch (err) {
+          fail(err);
+          return false;
+        }
         const collectionName = values.collection.trim() || 'Default';
 
         try {
@@ -708,6 +803,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             url: values.url.trim(),
             headers,
             ...(values.body.trim() ? { body: values.body } : {}),
+            ...(form.length ? { form } : {}),
+            ...(checks.length ? { checks } : {}),
+            ...(Object.keys(save).length ? { save } : {}),
           };
 
           const fresh = get().collections.find((c) => c.id === target!.id) ?? target;

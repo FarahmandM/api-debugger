@@ -6,6 +6,13 @@ import { truncate } from '../theme.js';
 
 const TONES = { info: 'white', success: 'green', warning: 'yellow', error: 'red' } as const;
 
+/** A question is never cut off: its end may name the host that gets your data. */
+export function confirmLines(message: string, width: number): string[] {
+  const text = `${clean(message).replace(/\n/g, ' ')} [y/N]`;
+  const size = Math.max(1, width);
+  return Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
+}
+
 export const StatusBar: React.FC<{ width: number }> = ({ width }) => {
   const mode = useAppStore((s) => s.mode);
   const confirm = useAppStore((s) => s.confirm);
@@ -33,8 +40,8 @@ export const StatusBar: React.FC<{ width: number }> = ({ width }) => {
   if (mode === 'confirm' && confirm) {
     return (
       <Box width={width}>
-        <Text bold color="yellow" wrap="truncate-end">
-          {truncate(`${confirm.message} [y/N]`, width)}
+        <Text bold color="yellow">
+          {confirmLines(confirm.message, width).join('\n')}
         </Text>
       </Box>
     );

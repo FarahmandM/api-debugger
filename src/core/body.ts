@@ -55,11 +55,14 @@ export function toLoggableBody(body: unknown): unknown {
     return Object.fromEntries(body.entries());
   }
   if (typeof FormData !== 'undefined' && body instanceof FormData) {
-    const out: Record<string, string> = {};
+    const fields = new Map<string, unknown>();
     body.forEach((value, key) => {
-      out[key] = typeof value === 'string' ? value : `[file ${(value as File).name ?? ''}]`;
+      const shown = typeof value === 'string' ? value : `[file ${(value as File).name ?? ''}]`;
+      // A repeated name (e.g. several files) becomes a list.
+      const before = fields.get(key);
+      fields.set(key, before === undefined ? shown : Array.isArray(before) ? [...before, shown] : [before, shown]);
     });
-    return out;
+    return Object.fromEntries(fields);
   }
   if (typeof (body as { pipe?: unknown }).pipe === 'function') return '[stream]';
   return body;

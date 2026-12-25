@@ -76,6 +76,7 @@ api-debugger --dir examples/.api-debugger
 | `F7` / `n` | New request |
 | `F8` / `d` / `Del` | Delete a request, collection or history entry (asks first) |
 | `F9` / `r` | Show or mask secrets |
+| `E` | Switch environment (`environments/*.json`) |
 | `F10` / `q` / `Ctrl+C` | Quit |
 
 In the editor, `Tab` / `Shift+Tab` (or `↑ ↓`) move between fields, `Enter` adds a line in the Headers and Body fields, `←/→` on the Method field cycles through common methods, `F2` / `Ctrl+S` saves and `Esc` cancels. Typing a new collection name creates that collection.
@@ -135,6 +136,8 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 | --- | --- |
 | `-H, --header "Name: value"` | Add a header (repeatable) |
 | `-d, --data <body>` | Request body; `@file` reads a file, `@-` reads stdin |
+| `-F, --form <field>` | Form field `name=value`, or `name=@file` to upload a file (repeatable) |
+| `-e, --env <name>` | Use the variables in `environments/<name>.json` |
 | `-v, --verbose` | Show request and response headers and bodies |
 | `-o, --output <file>` | Append the exchange (redacted) to a JSON log file |
 | `--no-redact` | Show secrets instead of masking them |
@@ -143,6 +146,15 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 | `--fail` | Exit with code 22 for HTTP status ≥ 400 |
 | `--max-body <bytes>` | Largest response body to read (default 10 MB) |
 | `--dir <path>` | Where to read `environment.json` from (default `.api-debugger`) |
+
+### Run a collection as a test
+
+```bash
+api-debugger run users-api --env staging --allow-env API_TOKEN
+api-debugger import Shop.postman_collection.json   # bring your Postman collections
+```
+
+Saved requests can have `checks` (`"status == 200"`, `"json.items.length > 0"`) and `save` response values for the next request (`"token": "json.access_token"`). `run` exits with `1` when something fails, and sends no environment variable or file you haven't allowed. **Full guide → [Run & test](https://api-debugger.js.org/guide/testing)**
 
 Exit codes: `0` success, `1` network or usage error, `22` HTTP error with `--fail`.
 

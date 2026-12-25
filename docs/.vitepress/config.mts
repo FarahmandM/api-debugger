@@ -66,6 +66,7 @@ export default defineConfig({
             { text: 'Interactive TUI', link: '/guide/tui' },
             { text: 'Command line', link: '/guide/cli' },
             { text: 'Collections & variables', link: '/guide/collections' },
+            { text: 'Run & test', link: '/guide/testing' },
             { text: 'Secret redaction', link: '/guide/redaction' },
           ],
         },

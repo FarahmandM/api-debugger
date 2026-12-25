@@ -22,6 +22,9 @@ export function newRequestId(): string {
   return randomUUID().slice(0, 8);
 }
 
+const textList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : [];
+
 function sanitizeRequest(raw: Partial<SavedRequest>): SavedRequest {
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newRequestId(),
@@ -34,6 +37,11 @@ function sanitizeRequest(raw: Partial<SavedRequest>): SavedRequest {
         : {},
     ...(raw.body !== undefined && raw.body !== ''
       ? { body: typeof raw.body === 'string' ? raw.body : JSON.stringify(raw.body, null, 2) }
+      : {}),
+    ...(textList(raw.form).length ? { form: textList(raw.form) } : {}),
+    ...(textList(raw.checks).length ? { checks: textList(raw.checks) } : {}),
+    ...(isObject(raw.save) && Object.keys(raw.save).length
+      ? { save: Object.fromEntries(Object.entries(raw.save).map(([k, v]) => [k, String(v)])) }
       : {}),
   };
 }

@@ -19,6 +19,7 @@ const ROWS: [string, string][] = [
   ['F7  n', 'New request'],
   ['F8  d  Del', 'Delete the request, collection or history entry'],
   ['F9  r', 'Show or mask secrets'],
+  ['E', 'Switch environment (environments/*.json)'],
   ['F10 q  Ctrl+C', 'Quit'],
 ];
 

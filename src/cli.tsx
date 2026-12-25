@@ -4,7 +4,7 @@ import { render } from 'ink';
 import { Command, Option } from 'commander';
 import { App } from './tui/App.js';
 import { createAppStore } from './store/useAppStore.js';
-import { runRequestCommand, RequestCommandOptions } from './commands.js';
+import { RunCommandOptions, runCollectionCommand, runImportCommand, runRequestCommand, RequestCommandOptions } from './commands.js';
 import { DEFAULT_DATA_DIR } from './core/collections.js';
 import { HTTP_METHODS } from './core/types.js';
 
@@ -23,6 +23,7 @@ function addRequestOptions(cmd: Command): Command {
   return cmd
     .option('-H, --header <header>', 'request header "Name: value" (repeatable)', collect, [])
     .option('-d, --data <body>', 'request body; @file reads a file, @- reads stdin')
+    .option('-F, --form <field>', 'form field "name=value", or "name=@file" to upload a file (repeatable)', collect, [])
     .option('-v, --verbose', 'show request/response headers and bodies')
     .option('-o, --output <file>', 'append the exchange to a JSON log file')
     .option('--no-redact', 'show secrets instead of masking them')
@@ -30,6 +31,7 @@ function addRequestOptions(cmd: Command): Command {
     .option('--raw', 'print only the response body (for piping)')
     .option('--fail', 'exit with code 22 when the status is 400 or above')
     .option('--max-body <bytes>', 'largest response body to read (default: 10 MB)')
+    .option('-e, --env <name>', 'environment to use, from environments/<name>.json')
     .option('--dir <path>', 'data directory with environment.json', DEFAULT_DATA_DIR);
 }
 
@@ -46,7 +48,8 @@ program
   .version(readVersion())
   .addOption(new Option('--dir <path>', 'data directory for collections, history and environment').default(DEFAULT_DATA_DIR))
   .option('--no-redact', 'show secrets in the TUI by default')
-  .action(async (opts: { dir: string; redact: boolean }) => {
+  .option('-e, --env <name>', 'environment to start with, from environments/<name>.json')
+  .action(async (opts: { dir: string; redact: boolean; env?: string }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       console.error('The interactive TUI needs a terminal. Use a subcommand instead, e.g. `api-debugger get <url>`.\n');
       program.outputHelp();
@@ -54,8 +57,14 @@ program
       return;
     }
 
-    const store = createAppStore({ dataDir: opts.dir, redact: opts.redact });
-    await store.getState().load();
+    const store = createAppStore({ dataDir: opts.dir, redact: opts.redact, environment: opts.env });
+    try {
+      await store.getState().load();
+    } catch (err) {
+      console.error(`error: ${(err as Error).message}`);
+      process.exitCode = 1;
+      return;
+    }
 
     // Alternate screen buffer, hidden cursor; restored on exit.
     process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l');
@@ -79,6 +88,29 @@ for (const method of HTTP_METHODS) {
 addRequestOptions(
   program.command('request <method> <url>').description('send a request with any method')
 ).action((method: string, url: string, opts: RequestCommandOptions) => run(method, url, opts));
+
+program
+  .command('run <target>')
+  .description('send the saved requests of a collection (or one, as collection/request) and run their checks')
+  .option('-e, --env <name>', 'environment to use, from environments/<name>.json')
+  .option('--allow-env <names>', 'environment variables the requests may send (comma-separated, repeatable)', collect, [])
+  .option('--allow-upload', 'let the requests upload files from the current folder')
+  .option('--bail', 'stop after the first failure')
+  .option('-t, --timeout <ms>', 'abort each request after this many milliseconds (default: 30000)')
+  .option('-o, --output <file>', 'append the exchanges to a JSON log file')
+  .option('--no-redact', 'write secrets to the log file instead of masking them')
+  .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
+  .action(async (target: string, opts: RunCommandOptions) => {
+    process.exitCode = await runCollectionCommand(target, opts);
+  });
+
+program
+  .command('import <file>')
+  .description('import a Postman collection or environment (- reads stdin)')
+  .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
+  .action(async (file: string, opts: { dir?: string }) => {
+    process.exitCode = await runImportCommand(file, opts);
+  });
 
 // `api-debugger get ... --raw | head` closes the pipe early; that isn't an error.
 process.stdout.on('error', (err: NodeJS.ErrnoException) => {

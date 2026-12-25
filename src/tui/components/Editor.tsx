@@ -13,6 +13,9 @@ const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?
   { id: 'url', label: 'URL', multiline: false, hint: '{{var}} reads environment.json' },
   { id: 'headers', label: 'Headers', multiline: true, hint: 'one "Name: value" per line' },
   { id: 'body', label: 'Body', multiline: true },
+  { id: 'form', label: 'Form', multiline: true, hint: 'name=value or name=@file, one per line, instead of a body' },
+  { id: 'checks', label: 'Checks', multiline: true, hint: 'status == 200, json.id exists, duration < 500' },
+  { id: 'save', label: 'Save', multiline: true, hint: 'token = json.access_token, then use {{token}}' },
 ];
 
 type Fields = Record<keyof EditorValues, TextState>;
@@ -38,7 +41,7 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
   // Refs hold the live values: a paste delivers many keys before React re-renders.
   const fieldsRef = useRef<Fields>(
     Object.fromEntries(
-      FIELDS.map((f) => [f.id, { value: editor!.initial[f.id], cursor: editor!.initial[f.id].length }])
+      FIELDS.map((f) => [f.id, { value: (editor!.initial[f.id] ?? ''), cursor: (editor!.initial[f.id] ?? '').length }])
     ) as Fields
   );
   const focusRef = useRef(0);
@@ -99,8 +102,11 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
   const valueWidth = Math.max(10, inner - labelWidth);
   // Fixed rows: border (2), title + blank (2), single-line fields, and per
   // multi-line field a margin, a label and its box border (4).
-  const multiFields = FIELDS.filter((f) => f.multiline).length;
-  const fixedRows = 2 + 2 + (FIELDS.length - multiFields) + multiFields * 4;
+  // Only some multi-line fields are open at a time, so it fits small terminals.
+  const activeId = FIELDS[focus].id;
+  const open: (keyof EditorValues)[] = ['form', 'checks', 'save'].includes(activeId) ? [activeId] : ['headers', 'body'];
+  const multiFields = open.length;
+  const fixedRows = 2 + 2 + (FIELDS.length - multiFields) + multiFields * 4 + 1;
   const multiRows = Math.max(1, Math.floor((height - fixedRows) / multiFields));
 
   return (
@@ -133,6 +139,15 @@ export const Editor: React.FC<{ width: number; height: number }> = ({ width, hei
         }
 
         const lines = state.value.split('\n');
+        if (!open.includes(f.id)) {
+          const used = lines.filter((l) => l.trim()).length;
+          return (
+            <Box key={f.id}>
+              {label}
+              <Text dimColor wrap="truncate-end">{used ? `${used} line${used > 1 ? 's' : ''}` : '-'}</Text>
+            </Box>
+          );
+        }
         const cursorLine = state.value.slice(0, state.cursor).split('\n').length - 1;
         const cursorCol = state.cursor - (state.value.lastIndexOf('\n', state.cursor - 1) + 1);
         const first = Math.max(0, Math.min(cursorLine - multiRows + 1, lines.length - multiRows));

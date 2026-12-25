@@ -14,7 +14,7 @@ import { Editor } from './components/Editor.js';
 import { ImportCurl } from './components/ImportCurl.js';
 import { Help } from './components/Help.js';
 import { FKeyBar } from './components/FKeyBar.js';
-import { StatusBar } from './components/StatusBar.js';
+import { confirmLines, StatusBar } from './components/StatusBar.js';
 
 interface AppProps {
   store: StoreApi<AppState>;
@@ -31,7 +31,7 @@ const DIGIT_KEYS: Record<string, string> = {
   '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '5': 'f5', '6': 'f6', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
 };
 const LETTER_KEYS: Record<string, string> = {
-  '?': 'f1', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+  '?': 'f1', E: 'environment', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
 };
 
 const Screen: React.FC = () => {
@@ -42,10 +42,16 @@ const Screen: React.FC = () => {
   const dataDir = useAppStore((s) => s.dataDir);
   const redact = useAppStore((s) => s.redact);
   const filter = useAppStore((s) => s.filter);
+  const environment = useAppStore((s) => s.environment);
+  const hasEnvironments = useAppStore((s) => s.environments.length > 0);
+  // Hard to miss: requests sent now go to the real thing.
+  const production = /^(prod|production|live)\b/i.test(environment ?? '');
   const store = useContext(StoreContext)!;
 
   // Title, status line and key bar take one row each.
-  const mainHeight = Math.max(6, rows - 3);
+  const question = useAppStore((s) => (s.mode === 'confirm' ? s.confirm?.message : undefined));
+  const statusRows = question === undefined ? 1 : confirmLines(question, columns).length;
+  const mainHeight = Math.max(6, rows - 2 - statusRows);
   // Two borders plus the pane title.
   const paneBody = mainHeight - 3;
   const leftWidth = Math.max(24, Math.min(48, Math.floor(columns * 0.32)));
@@ -106,6 +112,8 @@ const Screen: React.FC = () => {
         return actions.askDelete();
       case 'f9':
         return actions.toggleRedact();
+      case 'environment':
+        return void actions.cycleEnvironment();
       case 'f10':
         return exit();
       case 'tab':
@@ -136,8 +144,8 @@ const Screen: React.FC = () => {
   return (
     <Box flexDirection="column" width={columns} height={rows}>
       <Box width={columns}>
-        <Text backgroundColor="blue" color="whiteBright" bold wrap="truncate-end">
-          {` API Debugger  │  ${dataDir}  │  secrets ${redact ? 'masked' : 'VISIBLE'}`.padEnd(columns)}
+        <Text backgroundColor={production ? 'red' : 'blue'} color="whiteBright" bold wrap="truncate-end">
+          {` API Debugger  │  ${dataDir}  │  ${hasEnvironments ? `env ${environment ?? 'none'}  │  ` : ''}secrets ${redact ? 'masked' : 'VISIBLE'}`.padEnd(columns)}
         </Text>
       </Box>
 

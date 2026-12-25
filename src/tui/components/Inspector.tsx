@@ -4,6 +4,8 @@ import { useAppStore, resultKey, InspectorView, AppState, StoreContext } from '.
 import { LogData } from '../../core/types.js';
 import { redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
+import { redactForm } from '../../core/form.js';
+import { describeCheck } from '../../core/checks.js';
 import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
 import { findInLines, Match, MAX_MATCHES, wrapIndex } from '../search.js';
@@ -88,11 +90,25 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
   let lines: Line[] = [];
   const log = shown.log;
 
+  const saved = item.type === 'request' ? item.request : undefined;
   if (view === 'request') {
     lines.push({ text: 'Headers', bold: true, color: 'cyan' }, ...headerLines(shown.headers), { text: '' });
     // concat, not push(...): a big body has more lines than a call can have arguments.
-    lines.push({ text: 'Body', bold: true, color: 'cyan' });
-    lines = lines.concat(bodyLines(shown.body));
+    const section = (title: string, texts: string[]) =>
+      lines.push({ text: title, bold: true, color: 'cyan' }, ...texts.map((t) => ({ text: clean(t) })));
+    if (saved?.form) section('Form', state.redact ? redactForm(saved.form) : saved.form);
+    else {
+      lines.push({ text: 'Body', bold: true, color: 'cyan' });
+      lines = lines.concat(bodyLines(shown.body));
+    }
+    if (saved?.checks) {
+      lines.push({ text: '' });
+      section('Checks', state.redact ? saved.checks.map(describeCheck) : saved.checks);
+    }
+    if (saved?.save) {
+      lines.push({ text: '' });
+      section('Save as variables', Object.entries(saved.save).map(([name, source]) => `${name} = ${source}`));
+    }
   } else if (!log) {
     lines.push({ text: 'Not sent yet. Press F2 to send.', dim: true });
   } else if (view === 'response') {
@@ -102,6 +118,13 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
       lines.push({ text: clean(`${log.response.status} ${log.response.statusText}`), color: statusColor(log.response.status), bold: true });
     }
     lines.push({ text: `${log.duration}ms · ${new Date(log.timestamp).toLocaleString()}`, dim: true }, { text: '' });
+    const checks = item.type === 'request' ? (state.checkResults[resultKey(item.collection.id, item.request.id)] ?? []) : [];
+    if (checks.length) {
+      for (const c of redactValues(checks, state.redact ? state.secretValues : [])) {
+        lines.push({ text: clean(`${c.ok ? '✓' : '✗'} ${c.check}${c.message ? `: ${c.message}` : ''}`), color: c.ok ? 'green' : 'red' });
+      }
+      lines.push({ text: '' });
+    }
     if (!log.error) lines = lines.concat(bodyLines(log.response.body));
     else if (log.response.body !== undefined) {
       lines.push({ text: `Received before the failure (status ${log.response.status}):`, dim: true });
@@ -155,7 +178,7 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
   // Formatting and masking a large body is slow: not on every scroll or status change.
   const { title, lines } = useMemo(
     () => inspectorLines(state, view),
-    [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results]
+    [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results, state.checkResults]
   );
 
   const store = useContext(StoreContext)!;

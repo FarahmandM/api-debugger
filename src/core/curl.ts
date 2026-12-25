@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { REDACTED, SavedRequest } from './types.js';
 import { interpolate, Variables } from './environment.js';
-import { redactBody, redactHeaders, redactUrl } from './redactor.js';
+import { FormPart, formatFormLine, parseFormLine, resolveForm } from './form.js';
+import { isSensitiveField, redactBody, redactSecretsInText, redactHeaders, redactUrl } from './redactor.js';
 
 export interface ToCurlOptions {
   /** Values for `{{name}}` placeholders. */
@@ -16,7 +17,7 @@ export interface ToCurlOptions {
 }
 
 export interface ParsedCurl {
-  request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body'>;
+  request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form'>;
   /** What could not be taken over, in words for the user. */
   notes: string[];
 }
@@ -70,7 +71,7 @@ function maskBody(body: string, isVariable: (v: string) => boolean): string {
  * Secrets are masked unless `redact` is false; environment variables stay
  * variables (`{{$env.TOKEN}}` becomes `"$TOKEN"`).
  */
-export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body'>, options: ToCurlOptions = {}): string {
+export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' | 'body' | 'form'>, options: ToCurlOptions = {}): string {
   const { vars = {}, redact = true, env = true } = options;
 
   // Environment variables are swapped for unguessable markers first, so text
@@ -98,7 +99,10 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
   let url = fill(request.url).trim().replace(/\s/g, '%20');
   if (url && !/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) url = `http://${url}`;
   let headers = Object.entries(request.headers).map(([k, v]) => [fill(k), fill(v).replace(/[\r\n]+/g, ' ')] as const);
-  let body = method === 'HEAD' || !request.body ? undefined : fill(request.body);
+  const parts: FormPart[] | undefined = request.form?.length && method !== 'HEAD' ? resolveForm(request.form, vars, envMarkers) : undefined;
+  // curl sets a form's content type itself: it holds the boundary.
+  if (parts) headers = headers.filter(([k]) => k.toLowerCase() !== 'content-type');
+  let body = parts || method === 'HEAD' || !request.body ? undefined : fill(request.body);
   // curl would call it a form; API Debugger sends text without a type as text.
   if (body !== undefined && !headers.some(([k]) => k.toLowerCase() === 'content-type')) {
     headers.push(['content-type', 'text/plain;charset=UTF-8']);
@@ -112,11 +116,22 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
 
   const args = [`curl ${quote(url)}`];
   if (method === 'HEAD') args.push('--head');
-  else if (method !== (body === undefined ? 'GET' : 'POST')) args.push(`-X ${/^[A-Z]+$/.test(method) ? method : quote(method)}`);
+  else if (method !== (body === undefined && !parts ? 'GET' : 'POST')) args.push(`-X ${/^[A-Z]+$/.test(method) ? method : quote(method)}`);
   if (/[[\]{}]/.test(url)) args.push('--globoff');
   // "Name;" is how curl sends a header without a value.
   for (const [k, v] of headers) args.push(`-H ${quote(v ? `${k}: ${v}` : `${k};`)}`);
   if (body !== undefined) args.push(`--data-raw ${quote(body)}`);
+  for (const part of parts ?? []) {
+    if (part.file === undefined) {
+      const value = part.value ?? '';
+      const shown = !redact || isVariable(value) ? value : isSensitiveField(part.name) ? REDACTED : redactSecretsInText(value);
+      args.push(`--form-string ${quote(`${part.name}=${shown}`)}`);
+    } else {
+      // Always quoted for curl, so a ; or , in the path isn't read as an option.
+      const file = `@"${part.file.replace(/[\\"]/g, '\\$&')}"`;
+      args.push(`-F ${quote(`${part.name}=${file}${part.type ? `;type=${part.type}` : ''}${part.filename ? `;filename=${part.filename}` : ''}`)}`);
+    }
+  }
   return args.join(' \\\n  ');
 }
 
@@ -282,6 +297,7 @@ export function parseCurl(command: string): ParsedCurl {
   const urls: string[] = [];
   const headers: [string, string][] = [];
   const data: string[] = [];
+  const form: string[] = [];
   const defaults: Record<string, string> = {};
   let method: string | undefined;
   let asQuery = false;
@@ -337,8 +353,30 @@ export function parseCurl(command: string): ParsedCurl {
         break;
       case 'user-agent': defaults['user-agent'] = value; break;
       case 'referer': defaults.referer = value.replace(/;auto$/, ''); break;
-      case 'form': case 'form-string': case 'upload-file':
-        throw new Error(`Uploads (${name === 'upload-file' ? '-T' : '-F'}) can't be imported: API Debugger sends text bodies only`);
+      case 'form': case 'form-string': {
+        const at = value.indexOf('=');
+        const content = value.slice(at + 1);
+        if (at < 1) throw new Error(`Invalid form field "${value}"`);
+        if (name === 'form' && content.startsWith('<')) {
+          notes.add(`the form field "${value.slice(0, at)}" comes from a file: paste its content yourself`);
+        } else if (name === 'form' && content.startsWith('@')) {
+          // curl escapes \ and " in quoted paths.
+          const path = /^@"((?:\\[\s\S]|[^"\\])*)"([\s\S]*)$/.exec(content);
+          const part = parseFormLine(path ? `${value.slice(0, at)}=@"x"${path[2]}` : value);
+          if (path) part.file = path[1].replace(/\\([\\"])/g, '$1');
+          if (part.file === '-') notes.add(`the file for "${part.name}" comes from stdin: add its path yourself`);
+          else form.push(formatFormLine(part));
+        } else if (content.startsWith('@')) {
+          notes.add(`the form field "${value.slice(0, at)}" starts with @, which means a file here, so it was skipped`);
+        } else {
+          const plain = name === 'form' ? content.replace(/;type=[^;]*$/, '') : content;
+          if (/[\r\n]/.test(plain)) notes.add(`line breaks in the form field "${value.slice(0, at)}" became spaces`);
+          form.push(`${value.slice(0, at)}=${plain.replace(/[\r\n]+/g, ' ')}`);
+        }
+        break;
+      }
+      case 'upload-file':
+        throw new Error("-T can't be imported: it sends a file as the whole body. Forms (-F) can upload files");
       case 'get': asQuery = true; break;
       case 'head': head = true; break;
       case 'compressed': compressed = true; break;
@@ -382,6 +420,7 @@ export function parseCurl(command: string): ParsedCurl {
   if (urls.length > 1) notes.add('only the first URL was imported');
   let url = urls[0];
 
+  if (form.length && data.length) throw new Error('This command has both -d and -F, which curl refuses too');
   let body: string | undefined = data.length ? data.join('&') : undefined;
   if (asQuery && body !== undefined) {
     const [main, hash] = url.split(/(?=#)/, 2);
@@ -396,15 +435,16 @@ export function parseCurl(command: string): ParsedCurl {
   const kept = headers.filter(([name]) => {
     const n = name.toLowerCase();
     // Worked out again when sending; a copied length would be wrong after an edit.
+    if (form.length && n === 'content-type') return false;
     return n !== 'content-length' && !(compressed && n === 'accept-encoding');
   });
 
-  const finalMethod = method ?? (head ? 'HEAD' : body !== undefined ? 'POST' : 'GET');
-  if (body !== undefined && (finalMethod === 'GET' || finalMethod === 'HEAD')) {
+  const finalMethod = method ?? (head ? 'HEAD' : body !== undefined || form.length ? 'POST' : 'GET');
+  if ((body !== undefined || form.length) && (finalMethod === 'GET' || finalMethod === 'HEAD')) {
     notes.add(`the body is not sent with ${finalMethod}`);
   }
   return {
-    request: { method: finalMethod, url, headers: Object.fromEntries(kept), ...(body !== undefined ? { body } : {}) },
+    request: { method: finalMethod, url, headers: Object.fromEntries(kept), ...(body !== undefined ? { body } : {}), ...(form.length ? { form } : {}) },
     notes: [...notes],
   };
 }

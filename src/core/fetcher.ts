@@ -185,7 +185,8 @@ export async function executeRequest(
   try {
     // Bodies that can only be read once (streams) can't be re-sent after a redirect.
     const replayable = requestInit.body === undefined || requestInit.body === null || typeof requestInit.body === 'string' ||
-      requestInit.body instanceof URLSearchParams || requestInit.body instanceof Uint8Array || requestInit.body instanceof ArrayBuffer;
+      requestInit.body instanceof URLSearchParams || requestInit.body instanceof Uint8Array || requestInit.body instanceof ArrayBuffer ||
+      requestInit.body instanceof FormData;
     const response =
       input instanceof Request || !replayable || (requestInit.redirect && requestInit.redirect !== 'follow')
         ? await fetchImpl(input, crossOriginRedirects === 'stop' && !requestInit.redirect ? { ...requestInit, redirect: 'manual' } : requestInit)
@@ -206,7 +207,7 @@ export async function executeRequest(
   }
 
   const data: LogData = {
-    request: { method, url, headers: reqHeaders, body: reqBody },
+    request: { method, url, headers: reqHeaders, body: reqBody, ...(requestInit.body instanceof FormData ? { form: true as const } : {}) },
     response: { status, statusText, headers: resHeaders, body: resBody },
     duration: Math.round(performance.now() - startTime),
     timestamp: new Date().toISOString(),

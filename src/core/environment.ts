@@ -4,17 +4,42 @@ import { SavedRequest } from './types.js';
 
 export type Variables = Record<string, string>;
 
+async function readVariables(file: string): Promise<Variables> {
+  const raw = JSON.parse(await fs.readFile(file, 'utf-8'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('not an object of names and values');
+  return Object.fromEntries(
+    Object.entries(raw).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v)])
+  );
+}
+
+/** Environments are files, so their names can't contain path separators. */
+const ENVIRONMENT_FILE = /^([\w-][\w.-]*)\.json$/;
+
+/** Names of the environments in `<dataDir>/environments/*.json`, sorted. */
+export async function listEnvironments(dataDir: string): Promise<string[]> {
+  const files = await fs.readdir(path.join(dataDir, 'environments')).catch(() => [] as string[]);
+  return files.flatMap((f) => ENVIRONMENT_FILE.exec(f)?.[1] ?? []).sort((a, b) => a.localeCompare(b));
+}
+
 /**
- * Loads `<dataDir>/environment.json`, a flat `{ "name": "value" }` map used
- * for `{{name}}` placeholders. Missing file → `{}`.
+ * Loads the variables for `{{name}}` placeholders from
+ * `<dataDir>/environment.json` (missing or invalid → `{}`). With a name, the
+ * values in `<dataDir>/environments/<name>.json` are added and win; an
+ * unknown or invalid environment throws, so a request never goes out with
+ * half of its variables.
  */
-export async function loadEnvironment(dataDir: string): Promise<Variables> {
+export async function loadEnvironment(dataDir: string, name?: string): Promise<Variables> {
+  const shared = await readVariables(path.join(dataDir, 'environment.json')).catch(() => ({}));
+  if (name === undefined) return shared;
+  const known = await listEnvironments(dataDir);
+  if (!known.includes(name)) {
+    throw new Error(`Unknown environment "${name}". ${known.length ? `Available: ${known.join(', ')}` : `Create ${path.join(dataDir, 'environments', 'dev.json')} to add one`}`);
+  }
+  const file = path.join(dataDir, 'environments', `${name}.json`);
   try {
-    const raw = JSON.parse(await fs.readFile(path.join(dataDir, 'environment.json'), 'utf-8'));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, String(v)]));
-  } catch {
-    return {};
+    return { ...shared, ...(await readVariables(file)) };
+  } catch (err) {
+    throw new Error(`Can't read ${file}: ${(err as Error).message}`);
   }
 }
 
@@ -44,7 +69,12 @@ export function interpolate(text: string, vars: Variables, env: NodeJS.ProcessEn
   });
 }
 
-/** Applies interpolate to every part of a saved request. */
+/** Placeholders `interpolate` could not fill in. */
+export function missingVariables(text: string): string[] {
+  return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]))];
+}
+
+/** Applies interpolate to the URL, headers and body of a saved request. Forms are filled in by `resolveForm`. */
 export function resolveRequest(request: SavedRequest, vars: Variables, env?: NodeJS.ProcessEnv): SavedRequest {
   return {
     ...request,

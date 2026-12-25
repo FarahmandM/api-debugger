@@ -133,13 +133,27 @@ test('parseCurl says what it leaves out, and refuses what it cannot represent', 
   assert.equal(parseCurl('curl -k -x http://p a.test -d @secret.txt').notes.length, 3);
   for (const [text, error] of [
     ['wget http://a', /not a curl/], ['', /not a curl/], ['curl', /no URL/], ["curl 'http://a", /unclosed/], ["curl $'http://a", /unclosed/],
-    ['curl "http://a/$(id)"', /another command/], ['curl http://a/`id`', /another command/], ['curl -F a=@b http://a', /Uploads/], ['curl a -H', /needs a value/],
+    ['curl "http://a/$(id)"', /another command/], ['curl http://a/`id`', /another command/], ['curl -T f http://a', /-T/], ['curl -F a=1 -d b http://a', /both/], ['curl a -H', /needs a value/],
   ]) assert.throws(() => parseCurl(text), error, text);
   const start = performance.now();
   for (const unit of ["$'\\x", '\\', '"$A', ' -H a:b', '^"', '{{', '-']) {
     try { parseCurl(`curl ${unit.repeat(20000)}`); } catch { /* only the time matters */ }
   }
   assert.ok(performance.now() - start < 3000);
+});
+
+test('forms go to curl and back', () => {
+  const request = req({ method: 'POST', headers: { 'Content-Type': 'multipart/form-data' }, form: ['title=a;type=b', 'password=hunter2', 'key={{$env.KEY}}', 'file=@"./a;b.png";type=image/png'] });
+  const out = toCurl(request);
+  assert.ok(!out.includes('hunter2') && !out.includes('Content-Type') && !out.includes('-X'), out);
+  assert.ok(out.includes(`--form-string 'key='"$KEY"`) && out.includes(`-F 'file=@"./a;b.png";type=image/png'`), out);
+  const back = parseCurl(toCurl(request, { redact: false })).request;
+  assert.deepEqual(back.form, request.form);
+  assert.equal(back.method, 'POST');
+  assert.deepEqual(parseCurl(`curl http://a -F 'x=1;type=text/plain' -F f=@a.txt -H 'content-type: multipart/form-data; boundary=x'`).request, {
+    method: 'POST', url: 'http://a', headers: {}, form: ['x=1', 'f=@a.txt'],
+  });
+  assert.match(parseCurl('curl http://a -F x=<secret').notes[0], /paste its content/);
 });
 
 test('clipboard: programs by system, none over SSH', () => {

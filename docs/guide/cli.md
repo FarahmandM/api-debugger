@@ -17,6 +17,8 @@ api-debugger <method> <url> [options]
 | `delete <url>` | `DELETE` |
 | `head <url>` | `HEAD` |
 | `options <url>` | `OPTIONS` |
+| `run <collection>` | [Send saved requests and check the responses](./testing) |
+| `import <file>` | [Import a Postman collection or environment](./collections#import-from-postman) |
 | `request <method> <url>` | Any other method, e.g. `request PURGE https://…` |
 
 Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health` works.
@@ -27,6 +29,8 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 | --- | --- |
 | `-H, --header "Name: value"` | Add a header. Repeat for more |
 | `-d, --data <body>` | Request body. `@file` reads a file, `@-` reads stdin |
+| `-F, --form <field>` | Form field `name=value`, or `name=@file` to upload a file. Repeat for more |
+| `-e, --env <name>` | [Environment](./collections#environments) to use |
 | `-v, --verbose` | Show request and response headers and bodies |
 | `-o, --output <file>` | Append the exchange to a JSON log file (redacted unless `--no-redact`) |
 | `--no-redact` | Show secrets instead of masking them |
@@ -39,7 +43,7 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 
 Placeholders work in `-d @file` and `-d @-` bodies too. When environment variables are sent to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file, the CLI prints a `note:` on stderr naming them and the destination, so a file or `environment.json` from someone else can't send them quietly.
 
-A request that sends environment variables doesn't follow a redirect to another origin (including `http://` to `https://`): you get the 3xx response and a note, so use the final URL.
+A request that sends environment variables or uploads files doesn't follow a redirect to another origin (including `http://` to `https://`): you get the 3xx response and a note, so use the final URL.
 
 When you send a body without a `Content-Type` header, it is set for you: `application/json` if the body parses as a JSON object or array, otherwise `text/plain;charset=UTF-8`.
 
@@ -55,6 +59,9 @@ api-debugger post https://httpbin.org/post \
 # Body from a file, or from another command
 api-debugger put https://httpbin.org/put -d @payload.json
 echo '{"name":"Ada"}' | api-debugger patch https://httpbin.org/patch -d @-
+
+# Upload a file
+api-debugger post https://httpbin.org/post -F title=Me -F avatar=@./me.png
 
 # Pipe the response body
 api-debugger get https://api.github.com/users/octocat --raw | jq .login

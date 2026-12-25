@@ -1,0 +1,188 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Collection, LogData, SavedRequest } from './types.js';
+import { interpolate, missingVariables, resolveRequest, Variables } from './environment.js';
+import { buildFormData, formFiles, FormPart, resolveForm } from './form.js';
+import { CheckResult, checksStatus, readSaved, runChecks } from './checks.js';
+import { envPlaceholders } from './secrets.js';
+import { executeRequest } from './fetcher.js';
+import { redactLog, redactValues } from './redactor.js';
+
+export interface RunItem {
+  collection: Collection;
+  request: SavedRequest;
+}
+
+export interface RunOptions {
+  vars?: Variables;
+  /** Environment variables the requests may send. Others stop the run before anything is sent. */
+  allowEnv?: string[];
+  /** Let requests upload files from the current folder (default: false). */
+  allowUpload?: boolean;
+  /** Stop after the first failure. */
+  bail?: boolean;
+  timeout?: number;
+  maxBodyBytes?: number;
+  fetch?: typeof fetch;
+  /** Called after each request. */
+  onResult?: (result: RunResult) => void | Promise<void>;
+}
+
+export interface RunResult extends RunItem {
+  ok: boolean;
+  /** The exchange, **not** redacted. Missing when nothing was sent. */
+  log?: LogData;
+  checks: CheckResult[];
+  /** Why the request failed, apart from its checks. Secrets are masked. */
+  error?: string;
+  /** Values sent or saved that must be masked wherever they show up. */
+  secretValues: string[];
+}
+
+/** The request's origin, or undefined when its URL isn't complete. */
+export function originOf(url: string): string | undefined {
+  try {
+    return new URL(withScheme(url)).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+export const withScheme = (url: string) => (/^[a-z][a-z\d+\-.]*:\/\//i.test(url) ? url : `http://${url}`);
+
+/** Methods whose body fetch can't send. */
+export const hasNoBody = (method: string) => method === 'GET' || method === 'HEAD';
+
+async function isInside(folder: string, file: string): Promise<boolean> {
+  // Real paths, so a symlink can't lead out of the folder.
+  const [root, target] = await Promise.all([fs.realpath(folder), fs.realpath(file).catch(() => path.resolve(file))]);
+  const relative = path.relative(root, target);
+  return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+const usedEnv = (request: SavedRequest) => envPlaceholders(request).filter((name) => process.env[name] !== undefined);
+const uploads = (request: SavedRequest, vars: Variables) =>
+  request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars)) : [];
+
+/**
+ * What a run would send without permission. A collection can come from
+ * someone else, so environment variables and files must be allowed first.
+ */
+async function blocked(items: RunItem[], vars: Variables, options: RunOptions): Promise<string[]> {
+  const problems: string[] = [];
+  const env = new Map<string, Set<string>>();
+  const files = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
+
+  for (const { request } of items) {
+    // Without environment variables: this is shown.
+    const origin = originOf(interpolate(request.url, vars, {})) ?? request.url;
+    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(env, name, origin);
+    let paths: string[] = [];
+    try {
+      paths = uploads(request, vars);
+    } catch (err) {
+      problems.push(`${request.name}: ${(err as Error).message}`);
+    }
+    for (const file of paths) {
+      if (!(await isInside('.', file))) problems.push(`${request.name} uploads ${file}, which is outside the current folder`);
+      else if (!options.allowUpload) add(files, file, origin);
+    }
+  }
+  for (const [name, origins] of env) problems.push(`environment variable ${name} would be sent to ${[...origins].join(', ')}`);
+  if (env.size) problems.push(`allow this with --allow-env ${[...env.keys()].join(',')}`);
+  for (const [file, origins] of files) problems.push(`${file} would be uploaded to ${[...origins].join(', ')}`);
+  if (files.size) problems.push('allow this with --allow-upload');
+  return problems;
+}
+
+/** Thrown by runRequests before anything is sent. */
+export class RunBlockedError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Nothing was sent:\n${problems.map((p) => `  ${p}`).join('\n')}`);
+    this.name = 'RunBlockedError';
+  }
+}
+
+/**
+ * Sends saved requests one after another, runs their checks and hands saved
+ * values on to the next ones. Throws RunBlockedError, before sending
+ * anything, when a request needs a permission it doesn't have.
+ */
+export async function runRequests(items: RunItem[], options: RunOptions = {}): Promise<RunResult[]> {
+  const fileVars = options.vars ?? {};
+  const problems = await blocked(items, fileVars, options);
+  if (problems.length) throw new RunBlockedError(problems);
+
+  let vars = { ...fileVars };
+  const secrets = new Set<string>();
+  const results: RunResult[] = [];
+
+  for (const item of items) {
+    const { request } = item;
+    const envUsed = usedEnv(request);
+    for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
+    const result: RunResult = { ...item, ok: false, checks: [], secretValues: [] };
+    try {
+      const log = await send(request, vars, fileVars, envUsed.length > 0, options);
+      result.log = log;
+      if (log.error) throw new Error(redactLog(log).error);
+
+      const { values, secrets: savedSecrets, missing } = readSaved(request.save ?? {}, log);
+      vars = { ...vars, ...values };
+      for (const value of savedSecrets) secrets.add(value);
+
+      const checks = request.checks ?? [];
+      result.checks = runChecks(checks, log, vars);
+      if (missing.length) result.error = `not in the response, so not saved: ${missing.join(', ')}`;
+      else if (log.response.status >= 400 && !checksStatus(checks)) result.error = `status ${log.response.status}`;
+      result.ok = !result.error && result.checks.every((c) => c.ok);
+    } catch (err) {
+      result.error = (err as Error).message;
+    }
+    result.secretValues = [...secrets];
+    if (result.error) result.error = redactValues(result.error, result.secretValues);
+    result.checks = redactValues(result.checks, result.secretValues);
+    results.push(result);
+    await options.onResult?.(result);
+    if (options.bail && !result.ok) break;
+  }
+  return results;
+}
+
+async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions): Promise<LogData> {
+  const { method, url: rawUrl, headers, body } = resolveRequest(request, vars);
+  if (!rawUrl.trim()) throw new Error('this request has no URL');
+  // Only what the template asked for: a value may itself contain {{...}}.
+  const isMissing = (name: string) => interpolate(`{{${name}}}`, vars) === `{{${name}}}`;
+  const template = [request.url, ...Object.entries(request.headers).flat()].join('\n');
+  const missing = missingVariables(template).filter(isMissing);
+  if (missing.length) throw new Error(`no value for ${missing.map((n) => `{{${n}}}`).join(', ')}`);
+
+  const url = withScheme(rawUrl);
+  const parts: FormPart[] | undefined = request.form && !hasNoBody(method) ? resolveForm(request.form, vars) : undefined;
+  const files = formFiles(parts ?? []);
+  // What was allowed was judged without values from responses, so a server
+  // can't redirect a variable or pick a file through one.
+  if ((usesEnv || files.length) && originOf(url) !== originOf(interpolate(request.url, fileVars))) {
+    throw new Error('not sent: its host comes from a response, and it sends environment variables or files');
+  }
+  if (files.join('\n') !== uploads(request, fileVars).join('\n')) {
+    throw new Error('not sent: the file to upload comes from a response');
+  }
+
+  const { data } = await executeRequest(url, {
+    method,
+    headers: parts ? withoutContentType(headers) : headers,
+    body: parts ? await buildFormData(parts) : hasNoBody(method) ? undefined : body || undefined,
+    timeout: options.timeout ?? 30_000,
+    fetch: options.fetch,
+    maxBodyBytes: options.maxBodyBytes,
+    crossOriginRedirects: usesEnv || files.length ? 'stop' : 'follow',
+  });
+  return data;
+}
+
+/** fetch sets a form's content type itself: it holds the boundary between the parts. */
+export const withoutContentType = (headers: Record<string, string>) =>
+  Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-type'));
