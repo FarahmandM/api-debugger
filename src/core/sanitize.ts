@@ -19,3 +19,12 @@ export function sanitizeForTerminal(text: string): string {
     return code > 0xff ? `\\u${code.toString(16).padStart(4, '0')}` : `\\x${code.toString(16).padStart(2, '0')}`;
   });
 }
+
+/**
+ * Untrusted text for one line of a report: it can't add lines that look like
+ * results, or start a line with a command for the CI system (`::error::`).
+ */
+export function oneLine(text: string): string {
+  const line = sanitizeForTerminal(text).replace(/[\n\u2028\u2029]+/g, ' ').trim();
+  return /^(?:::|##)/.test(line) ? `> ${line}` : line;
+}

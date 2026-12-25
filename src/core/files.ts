@@ -24,6 +24,19 @@ export async function writePrivateFile(filepath: string, content: string): Promi
   }
 }
 
+const MAX_FILE_SIZE = 500 * 1024 * 1024;
+
+/**
+ * Reads a file of the data directory. A repository could ship one as a link
+ * to an endless device or a pipe, so only regular files of a sane size are read.
+ */
+export async function readDataFile(filepath: string): Promise<string> {
+  const stat = await fs.stat(filepath);
+  if (!stat.isFile()) throw new Error(`${filepath} is not a file`);
+  if (stat.size > MAX_FILE_SIZE) throw new Error(`${filepath} is too large`);
+  return fs.readFile(filepath, 'utf-8');
+}
+
 /**
  * Tightens existing files and folders to owner-only. Used on the TUI's data
  * directory, which older versions created with the default (often

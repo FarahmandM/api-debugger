@@ -34,6 +34,10 @@ export function parseAuth(text: string): Auth {
   if (kind === 'oauth2') {
     // Spaces separate the parts, but may also be inside a placeholder.
     const [url, client = '', ...more] = rest.replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, '{{$1}}').split(/\s+/);
+    // Half a placeholder could become a whole one when the words are joined again.
+    if ([url, client, ...more].some((w) => /\{\{|\}\}/.test(w.replace(/\{\{[\w.$-]+\}\}/g, '')))) {
+      throw new Error('Invalid auth: it has an incomplete {{placeholder}}');
+    }
     const at = client.indexOf(':');
     if (at < 1 || at === client.length - 1) {
       throw new Error('Invalid auth. Use "oauth2 <token URL> <client id>:<client secret>", then any scopes and "audience=<value>"');

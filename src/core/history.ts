@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { LogData } from './types.js';
-import { writePrivateFile } from './files.js';
+import { readDataFile, writePrivateFile } from './files.js';
 import { parseJson } from './body.js';
 
 // Writes to the same file are chained so concurrent requests never
@@ -24,7 +24,7 @@ function enqueue<T>(filepath: string, task: () => Promise<T>): Promise<T> {
 async function readArray(filepath: string): Promise<LogData[]> {
   let text: string;
   try {
-    text = await fs.readFile(filepath, 'utf-8');
+    text = await readDataFile(filepath);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;

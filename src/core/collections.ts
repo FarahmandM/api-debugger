@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Collection, SavedRequest } from './types.js';
-import { writePrivateFile } from './files.js';
+import { readDataFile, writePrivateFile } from './files.js';
 import { normalizeFolder } from './folders.js';
 
 export const DEFAULT_DATA_DIR = '.api-debugger';
@@ -93,7 +93,7 @@ export class CollectionStore {
       .sort((a, b) => a.localeCompare(b));
     for (const id of ids) {
       try {
-        const raw = JSON.parse(await fs.readFile(this.file(id), 'utf-8'));
+        const raw = JSON.parse(await readDataFile(this.file(id)));
         collections.push({
           id,
           name: typeof raw.name === 'string' && raw.name ? raw.name : id,

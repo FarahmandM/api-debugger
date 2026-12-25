@@ -139,6 +139,23 @@ async function fetchFollowingSafely(
   }
 }
 
+/** fetch quotes the value of a header it can't send, which can be a secret: name the header instead. */
+function invalidHeader(headers: Record<string, string>): Error | undefined {
+  for (const [name, value] of Object.entries(headers)) {
+    try {
+      new Headers([[name, value]]);
+    } catch {
+      try {
+        new Headers([[name, '']]);
+      } catch {
+        return new TypeError('fetch failed: a header has an invalid name');
+      }
+      return new TypeError(`fetch failed: the value of the header "${name}" has characters that can't be sent, such as a line break`);
+    }
+  }
+  return undefined;
+}
+
 function describeError(err: unknown): Error {
   if (!(err instanceof Error)) return new Error(String(err));
   if (err.name === 'TimeoutError' || err.name === 'AbortError') {
@@ -223,7 +240,7 @@ export async function executeRequest(
       if (read.error) error = describeError(read.error);
     }
   } catch (err) {
-    error = describeError(err);
+    error = invalidHeader(reqHeaders) ?? describeError(err);
   }
 
   const data: LogData = {

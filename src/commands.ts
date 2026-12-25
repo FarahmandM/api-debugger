@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { executeRequest } from './core/fetcher.js';
-import { sanitizeForTerminal } from './core/sanitize.js';
+import { oneLine, sanitizeForTerminal } from './core/sanitize.js';
 import { parseHeaderLines } from './core/headers.js';
 import { formatLog } from './core/logger.js';
 import { exportToJson } from './core/history.js';
@@ -274,7 +274,7 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
     if (!items.length) throw new Error(`"${target}" has no requests`);
 
     const start = performance.now();
-    io.stdout(chalk.bold(clean(items[0].collection.name)) + (opts.env ? chalk.dim(` (${opts.env})`) : ''));
+    io.stdout(chalk.bold(oneLine(items[0].collection.name)) + (opts.env ? chalk.dim(` (${opts.env})`) : ''));
     const results = await runRequests(items, {
       vars,
       allowEnv: opts.allowEnv?.flatMap((names) => names.split(',')).map((name) => name.trim()),
@@ -286,10 +286,10 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
       onResult: async (result) => {
         const { request, log, ok } = result;
         const details = log && !log.error ? chalk.dim(`  ${log.response.status}  ${log.duration}ms`) : '';
-        io.stdout(`  ${ok ? chalk.green('✓') : chalk.red('✗')} ${clean(request.method)} ${clean(fullName(request))}${details}`);
-        if (result.error) io.stdout(chalk.red(`      ${clean(result.error)}`));
+        io.stdout(`  ${ok ? chalk.green('✓') : chalk.red('✗')} ${oneLine(request.method)} ${oneLine(fullName(request))}${details}`);
+        if (result.error) io.stdout(chalk.red(`      ${oneLine(result.error)}`));
         for (const check of result.checks) {
-          if (!check.ok) io.stdout(chalk.red(`      ${clean(check.check)}: ${clean(check.message ?? 'failed')}`));
+          if (!check.ok) io.stdout(chalk.red(`      ${oneLine(`${check.check}: ${check.message ?? 'failed'}`)}`));
         }
         if (opts.output && log) await exportToJson(redact ? redactValues(redactLog(log), result.secretValues) : log, opts.output);
       },
@@ -315,7 +315,8 @@ async function parseImport(content: string, dir: string): Promise<PostmanImport>
     if (/^\s*[{[]/.test(content)) throw new Error(`This file is not valid JSON: ${(jsonError as Error).message}`);
     const { parse } = await import('yaml');
     try {
-      root = parse(content);
+      // Looking for duplicate keys takes very long in large files.
+      root = parse(content, { uniqueKeys: false });
     } catch (err) {
       throw new Error(`This file is not valid YAML: ${(err as Error).message.split('\n')[0]}`);
     }
@@ -341,11 +342,11 @@ export async function runImportCommand(file: string, opts: { dir?: string }, io:
 
     if (kind === 'environment') {
       const id = slugify(name);
-      if ((await listEnvironments(dir)).includes(id)) {
+      if ((await listEnvironments(dir)).some((e) => e.toLowerCase() === id)) {
         throw new Error(`the environment "${id}" already exists. Rename or delete ${path.join(dir, 'environments', `${id}.json`)} first`);
       }
       await writePrivateFile(path.join(dir, 'environments', `${id}.json`), JSON.stringify(variables, null, 2) + '\n');
-      io.stdout(`Imported the environment "${clean(name)}" with ${count} variable(s). Use it with --env ${id}`);
+      io.stdout(`Imported the environment "${oneLine(name)}" with ${count} variable(s). Use it with --env ${id}`);
     } else {
       const store = new CollectionStore(dir);
       const collection = await store.create(name);
@@ -362,7 +363,7 @@ export async function runImportCommand(file: string, opts: { dir?: string }, io:
         notes.push(`these hold secrets as plain text, use {{$env.NAME}} instead: ${secrets.slice(0, 5).join(', ')}${secrets.length > 5 ? ` and ${secrets.length - 5} more` : ''}`);
       }
     }
-    for (const note of notes) io.stderr(`note: ${clean(note)}`);
+    for (const note of notes) io.stderr(`note: ${oneLine(note)}`);
     return 0;
   } catch (err) {
     io.stderr(`error: ${clean((err as Error).message)}`);

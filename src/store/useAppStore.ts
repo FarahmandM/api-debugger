@@ -27,7 +27,7 @@ import { buildFolders, Folder, isFolder, isInFolder, normalizeFolder } from '../
 import { parseAuth, withCollectionAuth } from '../core/auth.js';
 import { TokenRequest, TokenStore } from '../core/oauth.js';
 import { CookieJar } from '../core/cookies.js';
-import { envPlaceholders, literalSecrets } from '../core/secrets.js';
+import { envPlaceholders, literalSecrets, onlyEnv } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
 import { matchesWords } from '../tui/search.js';
@@ -496,7 +496,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const next = order[(order.indexOf(get().environment) + 1) % order.length];
         try {
           // Saved values and cookies are dropped: a staging token must not go to production.
-          set({ vars: await loadEnvironment(dataDir, next), environment: next });
+          const vars = await loadEnvironment(dataDir, next);
+          if (get().sending) return; // its response belongs to the previous environment
+          set({ vars, environment: next });
           jar?.clear();
           tokens.clear();
           get().setStatus(next ? `Environment: ${next}` : 'No environment: only environment.json is used', 'info');
@@ -531,9 +533,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let tokenRequest: TokenRequest | undefined;
 
         if (item.type === 'request') {
+          // Only what you're asked about below can be filled in.
+          const names = envPlaceholders(saved!);
+          const env = onlyEnv(names);
           let authSecrets: string[];
           try {
-            ({ method, url, headers, body, authHeader, authSecrets, tokenRequest } = resolveRequest(saved!, get().vars));
+            ({ method, url, headers, body, authHeader, authSecrets, tokenRequest } = resolveRequest(saved!, get().vars, env));
           } catch (err) {
             fail(err);
             return;
@@ -549,10 +554,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           // A collection from someone else (e.g. a cloned repository) could use
           // {{$env.NAME}} to send your environment's secrets to any host: ask first.
           // The same goes for files it uploads.
-          const names = envPlaceholders(saved!);
           if (item.request.form && !hasNoBody(method)) {
             try {
-              parts = resolveForm(item.request.form, get().vars);
+              parts = resolveForm(item.request.form, get().vars, env);
             } catch (err) {
               fail(err);
               return;
@@ -571,12 +575,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             // Tied to the values too (as a hash, so they aren't kept around in
             // another form): if one changes, you're asked again.
             const valueHash = createHash('sha256').update(JSON.stringify(names.map((n) => process.env[n] ?? null))).digest('hex');
-            const tokenOrigin = tokenOriginOf(saved!, get().vars);
+            const tokenOrigin = tokenOriginOf(saved!, get().vars, env);
             const approval = `${key}\n${host}\n${tokenOrigin ?? ''}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}`;
             if (!approvedEnv.has(approval)) {
               const message = [
                 names.length ? `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '',
-                uploads.length ? `${names.length ? 'and upload' : 'Upload'} ${uploads.join(', ')}` : '',
+                uploads.length ? `${names.length ? 'and upload' : 'Upload'} ${uploads.map((f) => JSON.stringify(get().redact ? redactValues(f, Object.values(env) as string[]) : f)).join(', ')}` : '',
               ].filter(Boolean).join(' ') + ` to ${tokenOrigin && names.length && tokenOrigin !== host ? `${tokenOrigin} (for a token) and ` : ''}${host}?`;
               // It has to fit on the screen to be a real question.
               if (message.length > 800) {
@@ -682,7 +686,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             secretValues: [...new Set([...s.secretValues, ...captured.secrets])],
           }));
         }
-        const checks = !error && saved?.checks ? runChecks(saved.checks, data, get().vars) : [];
+        const checks = !error && saved?.checks ? runChecks(saved.checks, data, get().vars, get().secretValues) : [];
         if (key) {
           const resultId = key;
           set((s) => ({ checkResults: { ...s.checkResults, [resultId]: checks } }));

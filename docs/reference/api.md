@@ -143,7 +143,7 @@ await store.remove('users-api');
 | `parsePostman(text)` | A Postman export → `{ kind, name, auth, requests, variables, notes }`. Runs no scripts |
 | `readOpenApi(root, base?)` | A parsed OpenAPI 3 or Swagger 2 description → `{ name, auth, requests, variables, notes }`. `base` names the variable for the server's address. `isOpenApi(root)` tells whether it is one |
 | `runRequests(items, options?)` | Send `{ collection, request }` items in order and run their checks. Options: `vars`, `allowEnv`, `allowUpload`, `cookies`, `bail`, `timeout`, `fetch`, `onResult`. Throws `RunBlockedError` before sending anything that isn't allowed. The `log` in its results is not redacted |
-| `runChecks(checks, log, vars?)` | Run [checks](/guide/testing#checks) against a `LogData` → `{ check, ok, message }[]` |
+| `runChecks(checks, log, vars?, secrets?)` | Run [checks](/guide/testing#checks) against a `LogData` → `{ check, ok, message }[]`. `secrets` are values to mask in the messages |
 | `resolveForm(lines, vars, env?)` | Parse form lines and fill in their placeholders → `FormPart[]` |
 | `buildFormData(parts)` | `FormPart[]` → a `FormData` to use as `body` |
 | `slugify(name)` | The file-safe id used for collection files |

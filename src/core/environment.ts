@@ -1,13 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SavedRequest } from './types.js';
+import { readDataFile } from './files.js';
 import { TokenRequest } from './oauth.js';
 import { addQuery, applyAuth, isPlaceholder } from './auth.js';
 
 export type Variables = Record<string, string>;
 
 async function readVariables(file: string): Promise<Variables> {
-  const raw = JSON.parse(await fs.readFile(file, 'utf-8'));
+  const raw = JSON.parse(await readDataFile(file));
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('not an object of names and values');
   return Object.fromEntries(
     Object.entries(raw).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v)])

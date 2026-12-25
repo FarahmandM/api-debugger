@@ -92,6 +92,11 @@ export class CookieJar {
       if (/^__Host-/i.test(name) && !(cookie.secure && cookie.hostOnly && cookie.path === '/')) continue;
       if (/^__Secure-/i.test(name) && !cookie.secure) continue;
 
+      // A plain http page can't replace a cookie that was set over https.
+      if (protocol !== 'https:' && [...this.cookies.values()].some((c) =>
+        c.secure && c.name === name && (domainMatches(c.domain, cookie.domain) || domainMatches(cookie.domain, c.domain)) && pathMatches(cookie.path, c.path) && !isLocal(hostname)
+      )) continue;
+
       const id = `${cookie.domain}\n${cookie.path}\n${name}`;
       this.cookies.delete(id); // so the newest is last
       if (cookie.expires !== undefined && cookie.expires <= Date.now()) continue;
@@ -116,9 +121,12 @@ export class CookieJar {
       .map(({ name, value }) => ({ name, value }));
   }
 
-  /** Values that are secret: pages can't read `HttpOnly` cookies, so they shouldn't be shown either. */
+  /**
+   * Values that are secret: pages can't read `HttpOnly` cookies, so they
+   * shouldn't be shown either. Long values are most likely sessions.
+   */
   secrets(): string[] {
-    return [...this.cookies.values()].filter((c) => c.httpOnly || isSensitiveField(c.name)).map((c) => c.value);
+    return [...this.cookies.values()].filter((c) => c.httpOnly || c.value.length >= 16 || isSensitiveField(c.name)).map((c) => c.value);
   }
 }
 

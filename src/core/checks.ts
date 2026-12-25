@@ -1,7 +1,7 @@
 import { LogData, REDACTED } from './types.js';
 import { formatBody, isRawJson, parseJson } from './body.js';
 import { interpolate, Variables } from './environment.js';
-import { isSensitiveField, isSensitiveHeader, redactSecretsInText } from './redactor.js';
+import { isSensitiveField, isSensitiveHeader, redactBody, redactHeaders, redactSecretsInText, redactValues } from './redactor.js';
 
 /**
  * Checks and saved values are plain text, never code: a collection from
@@ -100,7 +100,7 @@ function isSensitiveTarget(target: Target): boolean {
 export function describeCheck(line: string): string {
   try {
     const { target, op, expected } = parseCheck(line);
-    if (expected && isSensitiveTarget(parseTarget(target)) && !/^\{\{[^}]+\}\}$/.test(expected)) return `${target} ${op} ${REDACTED}`;
+    if (expected && isSensitiveTarget(parseTarget(target)) && !/^\{\{[^{}]+\}\}$/.test(expected)) return `${target} ${op} ${REDACTED}`;
   } catch {
     /* shown as it is */
   }
@@ -155,8 +155,21 @@ function canonical(value: unknown): string {
   );
 }
 
-/** Runs checks against a response. `{{name}}` in the expected value is filled in; environment variables are not. */
-export function runChecks(checks: string[], log: LogData, vars: Variables = {}): CheckResult[] {
+/** What a check found, masked first and then cut, so no part of a secret is left. */
+function describeActual(target: Target, actual: unknown, secrets: readonly string[]): string {
+  if (actual === undefined) return 'nothing';
+  if (isSensitiveTarget(target)) return REDACTED;
+  const masked = target.kind === 'header' ? redactHeaders({ [target.name]: String(actual) })[target.name] : redactBody(actual);
+  const text = json(redactValues(masked, secrets));
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
+/**
+ * Runs checks against a response. `{{name}}` in the expected value is filled
+ * in; environment variables are not. `secrets` are values to mask in the
+ * messages, besides the ones that look secret.
+ */
+export function runChecks(checks: string[], log: LogData, vars: Variables = {}, secrets: readonly string[] = []): CheckResult[] {
   return checks.map((line) => {
     const check = describeCheck(line);
     try {
@@ -164,9 +177,7 @@ export function runChecks(checks: string[], log: LogData, vars: Variables = {}):
       const target = parseTarget(name);
       const actual = read(target, log);
       if (compare(op, actual, interpolate(expected, vars, {}), target.kind === 'header' || target.kind === 'body')) return { check, ok: true };
-      let got = isSensitiveTarget(target) && actual !== undefined ? REDACTED : redactSecretsInText(json(actual));
-      if (got.length > 80) got = `${got.slice(0, 79)}…`;
-      return { check, ok: false, message: `got ${got}` };
+      return { check, ok: false, message: `got ${describeActual(target, actual, secrets)}` };
     } catch (err) {
       return { check, ok: false, message: (err as Error).message };
     }
@@ -201,8 +212,8 @@ export function readSaved(save: Record<string, string>, log: LogData): SavedValu
     }
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     values.push([name, text]);
-    // Only text: masking every "true" or 0 would hide the rest of the response.
-    if (sensitive && typeof value === 'string') out.secrets.push(text);
+    // Not every "true" or 0: masking those would hide the rest of the response.
+    if (sensitive && (typeof value === 'string' || (typeof value !== 'boolean' && text.length >= 6))) out.secrets.push(text);
   }
   out.values = Object.fromEntries(values);
   return out;

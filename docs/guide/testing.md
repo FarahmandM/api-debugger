@@ -74,7 +74,9 @@ error: Nothing was sent:
 ```
 
 - `--allow-env API_TOKEN,OTHER` lets the requests send these variables.
-- `--allow-upload` lets them upload files from the current folder. Files outside it are always refused.
+- `--allow-upload` lets them upload files from the current folder. Files outside it, and hidden ones such as `.env`, are always refused.
+
+`--allow-env` allows a variable by name, whatever host the collection sends it to. In CI, review changes to a collection like any other code before it runs with your secrets.
 
 A request that sends either is not sent if a response changed its host or file, and doesn't follow a redirect to another origin.
 

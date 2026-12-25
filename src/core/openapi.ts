@@ -40,8 +40,9 @@ export function readOpenApi(root: Json, base = 'base'): OpenApiImport {
 class Reader {
   private notes = new Set<string>();
   private left = 0;
-  /** Schemas looked at per operation: `allOf` can refer to itself many times over. */
+  /** Schemas and properties looked at per operation: `allOf` can refer to itself many times over. */
   private work = 0;
+  private known = new WeakMap<object, Json>();
 
   constructor(
     private root: Json,
@@ -120,7 +121,7 @@ class Reader {
   }
 
   private operation(path: string, method: string, item: Json, operation: Json): SavedRequest {
-    this.work = 5000;
+    this.work = 20_000;
     // The operation's parameters replace the path's with the same name and place.
     const parameters = new Map<string, Json>();
     for (const p of [...this.list(item.parameters), ...this.list(operation.parameters)]) parameters.set(`${text(p.in)} ${text(p.name)}`, p);
@@ -277,12 +278,19 @@ class Reader {
     if (this.work-- <= 0) return {};
     const schema = this.resolve(raw);
     if (!isObject(schema)) return {};
-    if (!Array.isArray(schema.allOf) || depth >= MAX_DEPTH) return schema;
+    if (!Array.isArray(schema.allOf) || depth >= MAX_DEPTH) {
+      if (depth && isObject(schema.properties)) this.work -= Object.keys(schema.properties).length;
+      return schema;
+    }
+    const before = this.known.get(schema);
+    if (before) return before;
     const parts = [...schema.allOf.slice(0, 50).map((s) => this.merged(s, depth + 1)), schema];
-    return Object.assign({}, ...parts, {
+    const result = Object.assign({}, ...parts, {
       properties: Object.assign({}, ...parts.map((p) => (isObject(p.properties) ? p.properties : {}))),
       allOf: undefined,
     }) as Json;
+    if (!depth) this.known.set(schema, result); // deeper ones may be cut short
+    return result;
   }
 
   private sample(raw: unknown, depth = 0): unknown {
@@ -298,8 +306,10 @@ class Reader {
     const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== 'null') : schema.type;
     if (type === 'object' || isObject(schema.properties)) {
       const entries: [string, unknown][] = [];
-      for (const [name, property] of Object.entries(isObject(schema.properties) ? schema.properties : {})) {
+      const properties = isObject(schema.properties) ? schema.properties : {};
+      for (const name of Object.keys(properties)) {
         if (this.left <= 0) break;
+        const property = properties[name];
         if (this.merged(property).readOnly !== true) entries.push([name, this.sample(property, depth + 1)]);
       }
       return Object.fromEntries(entries);

@@ -4,7 +4,8 @@ import { Collection, LogData, REDACTED, SavedRequest } from './types.js';
 import { interpolate, missingVariables, resolveRequest, Variables } from './environment.js';
 import { buildFormData, formFiles, FormPart, resolveForm } from './form.js';
 import { CheckResult, checksStatus, readSaved, runChecks } from './checks.js';
-import { envPlaceholders } from './secrets.js';
+import { envPlaceholders, onlyEnv } from './secrets.js';
+import { oneLine } from './sanitize.js';
 import { executeRequest } from './fetcher.js';
 import { parseAuth, withCollectionAuth } from './auth.js';
 import { TokenStore } from './oauth.js';
@@ -65,8 +66,14 @@ async function isInside(folder: string, file: string): Promise<boolean> {
   return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+/** `.env`, `.npmrc`, `.git/config`, ...: what such files hold isn't meant to be uploaded. */
+async function isHidden(folder: string, file: string): Promise<boolean> {
+  const [root, target] = await Promise.all([fs.realpath(folder), fs.realpath(file).catch(() => path.resolve(file))]);
+  return [path.relative(root, target), file].some((p) => p.split(/[\\/]/).some((part) => /^\.[^.]/.test(part)));
+}
+
 /** Where an `oauth2` auth gets its token, which is another place that secrets go to. */
-export function tokenOriginOf(request: SavedRequest, vars: Variables, env?: NodeJS.ProcessEnv): string | undefined {
+export function tokenOriginOf(request: SavedRequest, vars: Variables, env: NodeJS.ProcessEnv): string | undefined {
   try {
     const auth = request.auth ? parseAuth(request.auth) : undefined;
     if (auth?.type !== 'oauth2') return undefined;
@@ -78,8 +85,8 @@ export function tokenOriginOf(request: SavedRequest, vars: Variables, env?: Node
 }
 
 const usedEnv = (request: SavedRequest) => envPlaceholders(request).filter((name) => process.env[name] !== undefined);
-const uploads = (request: SavedRequest, vars: Variables) =>
-  request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars)) : [];
+const uploads = (request: SavedRequest, vars: Variables, env: NodeJS.ProcessEnv) =>
+  request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars, env)) : [];
 
 /**
  * What a run would send without permission. A collection can come from
@@ -87,7 +94,7 @@ const uploads = (request: SavedRequest, vars: Variables) =>
  */
 async function blocked(items: RunItem[], vars: Variables, options: RunOptions): Promise<string[]> {
   const problems: string[] = [];
-  const env = new Map<string, Set<string>>();
+  const envTo = new Map<string, Set<string>>();
   const files = new Map<string, Set<string>>();
   const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
 
@@ -95,23 +102,27 @@ async function blocked(items: RunItem[], vars: Variables, options: RunOptions): 
     // Without environment variables: this is shown.
     const origin = originOf(interpolate(request.url, vars, {})) ?? request.url;
     const tokenOrigin = tokenOriginOf(request, vars, {});
-    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(env, name, tokenOrigin && tokenOrigin !== origin ? `${tokenOrigin} and ${origin}` : origin);
+    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(envTo, name, tokenOrigin && tokenOrigin !== origin ? `${tokenOrigin} and ${origin}` : origin);
+    const env = onlyEnv(usedEnv(request));
     let paths: string[] = [];
     try {
-      paths = uploads(request, vars);
+      paths = uploads(request, vars, env);
     } catch (err) {
       problems.push(`${request.name}: ${(err as Error).message}`);
     }
     for (const file of paths) {
-      if (!(await isInside('.', file))) problems.push(`${request.name} uploads ${file}, which is outside the current folder`);
-      else if (!options.allowUpload) add(files, file, origin);
+      // A path can hold an environment variable too, and this is printed.
+      const shown = redactValues(file, Object.values(env) as string[]);
+      if (!(await isInside('.', file))) problems.push(`${request.name} uploads ${shown}, which is outside the current folder`);
+      else if (await isHidden('.', file)) problems.push(`${request.name} uploads ${shown}, which is a hidden file`);
+      else if (!options.allowUpload) add(files, shown, origin);
     }
   }
-  for (const [name, origins] of env) problems.push(`environment variable ${name} would be sent to ${[...origins].join(', ')}`);
-  if (env.size) problems.push(`allow this with --allow-env ${[...env.keys()].join(',')}`);
+  for (const [name, origins] of envTo) problems.push(`environment variable ${name} would be sent to ${[...origins].join(', ')}`);
+  if (envTo.size) problems.push(`allow this with --allow-env ${[...envTo.keys()].join(',')}`);
   for (const [file, origins] of files) problems.push(`${file} would be uploaded to ${[...origins].join(', ')}`);
   if (files.size) problems.push('allow this with --allow-upload');
-  return problems;
+  return problems.map(oneLine);
 }
 
 /** Thrown by runRequests before anything is sent. */
@@ -145,7 +156,7 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
     for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
     const result: RunResult = { ...item, ok: false, checks: [], secretValues: [] };
     try {
-      const log = await send(request, vars, fileVars, envUsed.length > 0, { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
+      const log = await send(request, vars, fileVars, onlyEnv(envUsed), { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
       for (const value of cookies?.secrets() ?? []) secrets.add(value);
       result.log = log;
       if (log.error) throw new Error(redactLog(log).error);
@@ -155,7 +166,7 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
       for (const value of savedSecrets) secrets.add(value);
 
       const checks = request.checks ?? [];
-      result.checks = runChecks(checks, log, vars);
+      result.checks = runChecks(checks, log, vars, [...secrets]);
       if (missing.length) result.error = `not in the response, so not saved: ${missing.join(', ')}`;
       else if (log.response.status >= 400 && !checksStatus(checks)) result.error = `status ${log.response.status}`;
       result.ok = !result.error && result.checks.every((c) => c.ok);
@@ -172,31 +183,32 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   return results;
 }
 
-async function send(request: SavedRequest, vars: Variables, fileVars: Variables, usesEnv: boolean, options: RunOptions, tokens: TokenStore, addSecrets: (values: string[]) => void): Promise<LogData> {
-  const { method, url: rawUrl, headers, body, authSecrets, authHeader, tokenRequest } = resolveRequest(request, vars);
+async function send(request: SavedRequest, vars: Variables, fileVars: Variables, env: NodeJS.ProcessEnv, options: RunOptions, tokens: TokenStore, addSecrets: (values: string[]) => void): Promise<LogData> {
+  const { method, url: rawUrl, headers, body, authSecrets, authHeader, tokenRequest } = resolveRequest(request, vars, env);
+  const usesEnv = Object.keys(env).length > 0;
   addSecrets(authSecrets);
   if (!request.url.trim()) throw new Error('this request has no URL');
   if (containsRedacted([rawUrl, headers, body, request.form, request.auth, authSecrets])) {
     throw new Error(`it still contains ${REDACTED}. Fill in the real value or a {{variable}}`);
   }
   // Only what the template asked for: a value may itself contain {{...}}.
-  const isMissing = (name: string) => interpolate(`{{${name}}}`, vars) === `{{${name}}}`;
+  const isMissing = (name: string) => interpolate(`{{${name}}}`, vars, env) === `{{${name}}}`;
   const template = [request.url, request.auth ?? '', ...Object.entries(request.headers).flat()].join('\n');
   const missing = missingVariables(template).filter(isMissing);
   if (missing.length) throw new Error(`no value for ${missing.map((n) => `{{${n}}}`).join(', ')}`);
 
   const url = withScheme(rawUrl);
-  const parts: FormPart[] | undefined = request.form && !hasNoBody(method) ? resolveForm(request.form, vars) : undefined;
+  const parts: FormPart[] | undefined = request.form && !hasNoBody(method) ? resolveForm(request.form, vars, env) : undefined;
   const files = formFiles(parts ?? []);
   // What was allowed was judged without values from responses, so a server
   // can't redirect a variable or pick a file through one.
-  if ((usesEnv || files.length) && originOf(url) !== originOf(interpolate(request.url, fileVars))) {
+  if ((usesEnv || files.length) && originOf(url) !== originOf(interpolate(request.url, fileVars, env))) {
     throw new Error('not sent: its host comes from a response, and it sends environment variables or files');
   }
-  if (tokenOriginOf(request, vars) !== tokenOriginOf(request, fileVars)) {
+  if (tokenOriginOf(request, vars, env) !== tokenOriginOf(request, fileVars, env)) {
     throw new Error('not sent: the OAuth token URL comes from a response');
   }
-  if (files.join('\n') !== uploads(request, fileVars).join('\n')) {
+  if (files.join('\n') !== uploads(request, fileVars, env).join('\n')) {
     throw new Error('not sent: the file to upload comes from a response');
   }
 
