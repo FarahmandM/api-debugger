@@ -94,7 +94,7 @@ program
   .command('run <target>')
   .description('send the saved requests of a collection (or one folder or request, as collection/name) and run their checks')
   .option('-e, --env <name>', 'environment to use, from environments/<name>.json')
-  .option('--allow-env <names>', 'environment variables the requests may send (comma-separated, repeatable)', collect, [])
+  .option('--allow-env <names>', 'environment variables the requests may send, as NAME@host or NAME for any host (comma-separated, repeatable)', collect, [])
   .option('--allow-upload', 'let the requests upload files from the current folder')
   .option('--no-cookies', 'do not keep cookies between the requests')
   .option('--bail', 'stop after the first failure')

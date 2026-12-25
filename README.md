@@ -152,7 +152,7 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 ### Run a collection as a test
 
 ```bash
-api-debugger run users-api --env staging --allow-env API_TOKEN
+api-debugger run users-api --env staging --allow-env API_TOKEN@staging.example.com
 api-debugger import openapi.yaml                   # or a Postman collection
 ```
 

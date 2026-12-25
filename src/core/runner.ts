@@ -4,7 +4,7 @@ import { Collection, LogData, REDACTED, SavedRequest } from './types.js';
 import { interpolate, missingVariables, resolveRequest, Variables } from './environment.js';
 import { buildFormData, formFiles, FormPart, resolveForm } from './form.js';
 import { CheckResult, checksStatus, readSaved, runChecks } from './checks.js';
-import { envPlaceholders, onlyEnv } from './secrets.js';
+import { envPlaceholders, onlyEnv, placeholders } from './secrets.js';
 import { oneLine } from './sanitize.js';
 import { executeRequest } from './fetcher.js';
 import { parseAuth, withCollectionAuth } from './auth.js';
@@ -19,7 +19,11 @@ export interface RunItem {
 
 export interface RunOptions {
   vars?: Variables;
-  /** Environment variables the requests may send. Others stop the run before anything is sent. */
+  /**
+   * Environment variables the requests may send: `NAME`, or
+   * `NAME@https://api.example.com` to allow only that host. Others stop the
+   * run before anything is sent.
+   */
   allowEnv?: string[];
   /** Let requests upload files from the current folder (default: false). */
   allowUpload?: boolean;
@@ -88,22 +92,84 @@ const usedEnv = (request: SavedRequest) => envPlaceholders(request).filter((name
 const uploads = (request: SavedRequest, vars: Variables, env: NodeJS.ProcessEnv) =>
   request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars, env)) : [];
 
+/** The origins each variable may be sent to, or `'any'`. */
+export type AllowedEnv = Map<string, Set<string> | 'any'>;
+
+/**
+ * Parses `NAME`, `NAME@api.example.com` (https) and
+ * `NAME@http://localhost:3000`. A variable can be listed once per host.
+ */
+export function parseAllowEnv(entries: readonly string[]): AllowedEnv {
+  const allowed: AllowedEnv = new Map();
+  for (const entry of entries.map((e) => e.trim()).filter(Boolean)) {
+    const at = entry.indexOf('@');
+    if (at === -1) {
+      allowed.set(entry, 'any');
+      continue;
+    }
+    const name = entry.slice(0, at);
+    const host = entry.slice(at + 1);
+    let url: URL | undefined;
+    try {
+      url = new URL(host.includes('://') ? host : `https://${host}`);
+    } catch {
+      /* reported below */
+    }
+    if (!name || !host || !url || !/^https?:$/.test(url.protocol) || url.pathname !== '/' || url.search || url.hash || url.username || url.password || url.hostname.includes('*')) {
+      throw new Error(`invalid permission "${entry}". Write NAME, NAME@api.example.com or NAME@http://localhost:3000`);
+    }
+    const known = allowed.get(name);
+    if (known !== 'any') allowed.set(name, (known ?? new Set<string>()).add(url.origin));
+  }
+  return allowed;
+}
+
+/**
+ * The environment variables each request carries: the ones in it, and the
+ * ones behind the values it uses that were saved from an earlier response. A
+ * token that a server returned for your secret is worth as much as the secret.
+ */
+function carriedEnv(items: RunItem[]): { direct: string[]; derived: string[] }[] {
+  const behind = new Map<string, Set<string>>();
+  return items.map(({ request }) => {
+    const direct = usedEnv(request);
+    const derived = placeholders(request).flatMap((name) => [...(behind.get(name) ?? [])]).filter((name) => !direct.includes(name));
+    for (const name of Object.keys(request.save ?? {})) {
+      behind.set(name, new Set([...(behind.get(name) ?? []), ...direct, ...derived]));
+    }
+    return { direct, derived: [...new Set(derived)] };
+  });
+}
+
 /**
  * What a run would send without permission. A collection can come from
  * someone else, so environment variables and files must be allowed first.
  */
-async function blocked(items: RunItem[], vars: Variables, options: RunOptions): Promise<string[]> {
+async function blocked(items: RunItem[], carried: ReturnType<typeof carriedEnv>, vars: Variables, allowed: AllowedEnv, options: RunOptions): Promise<string[]> {
   const problems: string[] = [];
   const envTo = new Map<string, Set<string>>();
+  const saved = new Set<string>();
   const files = new Map<string, Set<string>>();
   const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
 
-  for (const { request } of items) {
-    // Without environment variables: this is shown.
+  for (const [i, { request }] of items.entries()) {
+    const { direct, derived } = carried[i];
+    const env = onlyEnv(direct);
+    // Each place as it is compared, and as it is shown: without environment variables.
     const origin = originOf(interpolate(request.url, vars, {})) ?? request.url;
-    const tokenOrigin = tokenOriginOf(request, vars, {});
-    for (const name of usedEnv(request)) if (!options.allowEnv?.includes(name)) add(envTo, name, tokenOrigin && tokenOrigin !== origin ? `${tokenOrigin} and ${origin}` : origin);
-    const env = onlyEnv(usedEnv(request));
+    const places = [{ real: originOf(interpolate(request.url, vars, env)), shown: origin }];
+    const tokenOrigin = tokenOriginOf(request, vars, env);
+    // The token server gets the secret, and the API the token made from it.
+    if (tokenOrigin) places.unshift({ real: tokenOrigin, shown: tokenOriginOf(request, vars, {}) ?? tokenOrigin });
+    for (const name of [...direct, ...derived]) {
+      const to = allowed.get(name);
+      if (to === 'any') continue;
+      for (const { real, shown } of places) {
+        if (real && to?.has(real)) continue;
+        add(envTo, name, shown);
+        if (derived.includes(name)) saved.add(name);
+      }
+    }
     let paths: string[] = [];
     try {
       paths = uploads(request, vars, env);
@@ -118,9 +184,15 @@ async function blocked(items: RunItem[], vars: Variables, options: RunOptions): 
       else if (!options.allowUpload) add(files, shown, origin);
     }
   }
-  for (const [name, origins] of envTo) problems.push(`environment variable ${name} would be sent to ${[...origins].join(', ')}`);
-  if (envTo.size) problems.push(`allow this with --allow-env ${[...envTo.keys()].join(',')}`);
-  for (const [file, origins] of files) problems.push(`${file} would be uploaded to ${[...origins].join(', ')}`);
+  for (const [name, origins] of envTo) {
+    problems.push(`environment variable ${name}${saved.has(name) ? ', or a value saved from its response,' : ''} would be sent to ${[...origins].join(' and ')}`);
+  }
+  if (envTo.size) {
+    // People paste this into a shell, and a host can hold characters like $( ).
+    const hint = [...envTo].flatMap(([name, origins]) => ([...origins].every((o) => /^https?:\/\/[\w.:[\]-]+$/.test(o)) ? [...origins].map((o) => `${name}@${o}`) : [name]));
+    problems.push(`if you trust ${hint.length > 1 ? 'these hosts' : 'this host'}, allow it with --allow-env ${hint.join(',')}`);
+  }
+  for (const [file, origins] of files) problems.push(`${file} would be uploaded to ${[...origins].join(' and ')}`);
   if (files.size) problems.push('allow this with --allow-upload');
   return problems.map(oneLine);
 }
@@ -142,7 +214,9 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   const items = list.map(({ collection, request }) => ({ collection, request: withCollectionAuth(collection, request) }));
   const cookies = options.cookies === false ? undefined : (options.cookies ?? new CookieJar());
   const fileVars = options.vars ?? {};
-  const problems = await blocked(items, fileVars, options);
+  const allowed = parseAllowEnv(options.allowEnv ?? []);
+  const carried = carriedEnv(items);
+  const problems = await blocked(items, carried, fileVars, allowed, options);
   if (problems.length) throw new RunBlockedError(problems);
 
   const tokens = new TokenStore();
@@ -150,13 +224,15 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   const secrets = new Set<string>();
   const results: RunResult[] = [];
 
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     const { request } = item;
-    const envUsed = usedEnv(request);
+    const { direct: envUsed, derived } = carried[i];
+    // A saved value is held to the hosts of the variable behind it.
+    const limited = derived.some((name) => allowed.get(name) !== 'any');
     for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
     const result: RunResult = { ...item, ok: false, checks: [], secretValues: [] };
     try {
-      const log = await send(request, vars, fileVars, onlyEnv(envUsed), { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
+      const log = await send(request, vars, fileVars, onlyEnv(envUsed), limited, { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
       for (const value of cookies?.secrets() ?? []) secrets.add(value);
       result.log = log;
       if (log.error) throw new Error(redactLog(log).error);
@@ -183,9 +259,9 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   return results;
 }
 
-async function send(request: SavedRequest, vars: Variables, fileVars: Variables, env: NodeJS.ProcessEnv, options: RunOptions, tokens: TokenStore, addSecrets: (values: string[]) => void): Promise<LogData> {
+async function send(request: SavedRequest, vars: Variables, fileVars: Variables, env: NodeJS.ProcessEnv, limited: boolean, options: RunOptions, tokens: TokenStore, addSecrets: (values: string[]) => void): Promise<LogData> {
   const { method, url: rawUrl, headers, body, authSecrets, authHeader, tokenRequest } = resolveRequest(request, vars, env);
-  const usesEnv = Object.keys(env).length > 0;
+  const usesEnv = Object.keys(env).length > 0 || limited;
   addSecrets(authSecrets);
   if (!request.url.trim()) throw new Error('this request has no URL');
   if (containsRedacted([rawUrl, headers, body, request.form, request.auth, authSecrets])) {

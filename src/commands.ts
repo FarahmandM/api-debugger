@@ -277,7 +277,7 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
     io.stdout(chalk.bold(oneLine(items[0].collection.name)) + (opts.env ? chalk.dim(` (${opts.env})`) : ''));
     const results = await runRequests(items, {
       vars,
-      allowEnv: opts.allowEnv?.flatMap((names) => names.split(',')).map((name) => name.trim()),
+      allowEnv: opts.allowEnv?.flatMap((names) => names.split(',')),
       allowUpload: opts.allowUpload,
       bail: opts.bail,
       cookies: opts.cookies === false ? false : undefined,

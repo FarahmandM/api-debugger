@@ -1,14 +1,17 @@
 import { SavedRequest } from './types.js';
 import { hasLiteralAuth } from './auth.js';
-import { envNames } from './environment.js';
+import { envNames, missingVariables } from './environment.js';
 import { isSensitiveField, isSensitiveHeader, redactSecretsInText, redactUrl } from './redactor.js';
 
+/** Every text of a request that placeholders are filled in. */
+const templateOf = (request: SavedRequest) =>
+  [request.url, ...Object.entries(request.headers).flat(), request.auth ?? '', request.body ?? '', ...(request.form ?? [])].join('\n');
+
 /** Names of the `{{$env.NAME}}` placeholders in a request. */
-export function envPlaceholders(request: SavedRequest): string[] {
-  return envNames(
-    [request.url, ...Object.entries(request.headers).flat(), request.auth ?? '', request.body ?? '', ...(request.form ?? [])].join('\n')
-  );
-}
+export const envPlaceholders = (request: SavedRequest): string[] => envNames(templateOf(request));
+
+/** Names of all placeholders in a request. */
+export const placeholders = (request: SavedRequest): string[] => missingVariables(templateOf(request));
 
 /**
  * An environment with only these variables. Requests are filled in with it,

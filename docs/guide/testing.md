@@ -70,22 +70,33 @@ The TUI asks before a request sends environment variables or uploads files. `run
 ```
 error: Nothing was sent:
   environment variable API_TOKEN would be sent to https://api.example.com
-  allow this with --allow-env API_TOKEN
+  if you trust this host, allow it with --allow-env API_TOKEN@https://api.example.com
 ```
 
-- `--allow-env API_TOKEN,OTHER` lets the requests send these variables.
+- `--allow-env API_TOKEN@api.example.com` lets the requests send this variable, to this host only. See [below](#limit-a-variable-to-a-host).
 - `--allow-upload` lets them upload files from the current folder. Files outside it, and hidden ones such as `.env`, are always refused.
 
-`--allow-env` allows a variable by name, whatever host the collection sends it to. In CI, review changes to a collection like any other code before it runs with your secrets.
-
 A request that sends either is not sent if a response changed its host or file, and doesn't follow a redirect to another origin.
+
+### Limit a variable to a host
+
+```bash
+api-debugger run users-api --allow-env API_TOKEN@api.example.com
+```
+
+If someone changes the collection to send the variable anywhere else, the run stops before anything is sent. That matters most in CI, where nobody is watching.
+
+- A host without `https://` means https. For http, write it out: `API_TOKEN@http://localhost:3000`. Another port is another host.
+- For several hosts or variables, use commas or repeat the option: `--allow-env API_TOKEN@api.example.com,API_TOKEN@files.example.com`.
+- The limit includes [values saved](#use-a-response-in-the-next-request) from the responses to those requests, such as a session token from a login. If the login and the API are on different hosts, allow both. The same goes for [OAuth 2](./collections#oauth-2).
+- `--allow-env API_TOKEN`, without a host, allows every host in the collection. Only use it for collections that nobody else can change.
 
 ## Options
 
 | Option | Description |
 | --- | --- |
 | `-e, --env <name>` | [Environment](./collections#environments) to use |
-| `--allow-env <names>` | Environment variables the requests may send |
+| `--allow-env <names>` | Environment variables the requests may send, as `NAME@host`, or `NAME` for any host |
 | `--allow-upload` | Allow file uploads from the current folder |
 | `--no-cookies` | Don't keep [cookies](./collections#cookies) between the requests |
 | `--bail` | Stop after the first failure |
@@ -96,7 +107,7 @@ A request that sends either is not sent if a response changed its host or file, 
 ## In CI
 
 ```yaml
-- run: npx api-debugger run users-api --env staging --allow-env API_TOKEN
+- run: npx api-debugger run users-api --env staging --allow-env API_TOKEN@staging.example.com
   env:
     API_TOKEN: ${{ secrets.API_TOKEN }}
 ```
