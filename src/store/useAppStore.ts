@@ -20,10 +20,12 @@ import { envNames, loadEnvironment, resolveRequest, Variables } from '../core/en
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
+import { parseCurl, toCurl } from '../core/curl.js';
+import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
 
 export type FocusPane = 'left' | 'right';
 export type InspectorView = 'request' | 'response' | 'headers';
-export type Mode = 'browse' | 'edit' | 'confirm' | 'help';
+export type Mode = 'browse' | 'edit' | 'import' | 'confirm' | 'help';
 
 export const HISTORY_ID = '__history__';
 export const MAX_HISTORY = 200;
@@ -142,6 +144,11 @@ export interface AppState {
   openEditor: () => void;
   newRequest: () => void;
   cancelEditor: () => void;
+  /** Copies the selected request as a curl command. */
+  copyCurl: () => Promise<void>;
+  openImport: () => void;
+  /** Opens a pasted curl command in the editor. */
+  importCurl: (command: string) => void;
   saveEditor: (values: EditorValues) => Promise<boolean>;
   askDelete: () => void;
   answerConfirm: (yes: boolean) => Promise<void>;
@@ -152,6 +159,8 @@ export interface StoreOptions {
   redact?: boolean;
   fetch?: typeof fetch;
   timeout?: number;
+  /** Puts text on the clipboard (replaced in tests). */
+  copy?: (text: string) => Promise<CopyResult>;
 }
 
 export const resultKey = (collectionId: string, requestId: string) => `${collectionId}/${requestId}`;
@@ -171,6 +180,15 @@ function buildTree(state: Pick<AppState, 'collections' | 'history' | 'expanded'>
     state.history.forEach((entry, index) => items.push({ type: 'history', index, entry }));
   }
   return items;
+}
+
+/** "GET /users", for a request that has no name yet. */
+function nameFor(method: string, url: string): string {
+  try {
+    return `${method} ${new URL(url).pathname}`;
+  } catch {
+    return `${method} ${url}`;
+  }
 }
 
 function editorValuesFrom(
@@ -485,16 +503,10 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           });
         } else if (item.type === 'history') {
           const { request } = item.entry;
-          let name = request.url;
-          try {
-            name = new URL(request.url).pathname || request.url;
-          } catch {
-            /* keep url */
-          }
           set({
             mode: 'edit',
             editor: {
-              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', { ...request, name: `${request.method} ${name}` }),
+              initial: editorValuesFrom(get().collections[0]?.name ?? 'Default', { ...request, name: nameFor(request.method, request.url) }),
               target: null,
             },
           });
@@ -516,6 +528,53 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       },
 
       cancelEditor: () => set({ mode: 'browse', editor: null }),
+
+      copyCurl: async () => {
+        const item = get().selected();
+        if (item?.type !== 'request' && item?.type !== 'history') {
+          get().setStatus('Select a request to copy', 'info');
+          return;
+        }
+        const saved = item.type === 'request';
+        const source = saved ? item.request : item.entry.request;
+        const method = source.method.toUpperCase();
+        const body = source.body === undefined || typeof source.body === 'string' ? source.body : JSON.stringify(source.body);
+        try {
+          const command = toCurl(
+            // The same request F2 sends: no body with GET and HEAD.
+            { method, url: source.url, headers: source.headers, body: method === 'GET' || method === 'HEAD' ? undefined : (body as string | undefined) },
+            // History holds text as it was sent, so a placeholder left in it wasn't a variable.
+            { vars: saved ? get().vars : {}, env: saved, redact: get().redact }
+          );
+          const result = await (options.copy ?? copyToClipboard)(command);
+          const done = result === 'copied' ? 'Copied as cURL' : 'Sent as cURL to the terminal clipboard (not every terminal supports this)';
+          if (containsPlaceholder(source.body)) get().setStatus(`${done}, but this entry was trimmed in history: its body is incomplete`, 'warning');
+          else if (/\[REDACTED\]|%5BREDACTED%5D/.test(command)) {
+            get().setStatus(`${done}, secrets masked.${saved ? ' Press F9 to show them, then copy again to include them.' : ''}`, 'warning');
+          } else get().setStatus(done, 'success');
+        } catch (err) {
+          fail(err);
+        }
+      },
+
+      openImport: () => set({ mode: 'import', status: null }),
+
+      importCurl: (command) => {
+        try {
+          const { request, notes } = parseCurl(command);
+          const item = get().selected();
+          const collection =
+            item?.type === 'collection' || item?.type === 'request' ? item.collection.name : (get().collections[0]?.name ?? 'Default');
+          set({
+            mode: 'edit',
+            editor: { initial: editorValuesFrom(collection, { ...request, name: nameFor(request.method, request.url) }), target: null },
+          });
+          if (notes.length) get().setStatus(`Imported. Note: ${notes.join('; ')}`, 'warning');
+          else get().setStatus('Imported. Check it, then F2 saves it.', 'info');
+        } catch (err) {
+          fail(err);
+        }
+      },
 
       saveEditor: async (values) => {
         const editor = get().editor;

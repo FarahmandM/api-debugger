@@ -100,6 +100,8 @@ await press(F2);
 await until(() => app.getState().history.length === 1);
 await select('Create post');
 await press(F2);
+await until(() => app.getState().mode === 'confirm');
+await press('y'); // yes, send $API_TOKEN
 await until(() => app.getState().history.length === 2);
 
 const shots = {};

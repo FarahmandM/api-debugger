@@ -7,6 +7,8 @@ const BROWSE: [string, string][] = [
   ['2', 'Send'],
   ['3', 'View'],
   ['4', 'Edit'],
+  ['5', 'Copy'],
+  ['6', 'Import'],
   ['7', 'New'],
   ['8', 'Del'],
   ['9', 'Redact'],
@@ -20,6 +22,11 @@ const EDIT: [string, string][] = [
   ['Enter', 'New line (headers/body)'],
 ];
 
+const IMPORT: [string, string][] = [
+  ['2', 'Open in editor'],
+  ['Esc', 'Cancel'],
+];
+
 const CONFIRM: [string, string][] = [
   ['Y', 'Yes'],
   ['N', 'No'],
@@ -27,7 +34,7 @@ const CONFIRM: [string, string][] = [
 
 /** Bottom key bar in the style of Norton/Midnight Commander. */
 export const FKeyBar: React.FC<{ width: number; mode: Mode }> = ({ width, mode }) => {
-  const keys = mode === 'edit' ? EDIT : mode === 'confirm' ? CONFIRM : mode === 'help' ? [['Any', 'Close help'] as [string, string]] : BROWSE;
+  const keys = mode === 'edit' ? EDIT : mode === 'import' ? IMPORT : mode === 'confirm' ? CONFIRM : mode === 'help' ? [['Any', 'Close help'] as [string, string]] : BROWSE;
   const slot = Math.max(6, Math.floor(width / keys.length));
   return (
     <Box width={width}>

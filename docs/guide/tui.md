@@ -35,6 +35,8 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F2</kbd> <kbd>s</kbd> | Send the selected request, or re-send a history entry |
 | <kbd>F3</kbd> <kbd>v</kbd> | Cycle Inspector tabs: Request → Response → Headers |
 | <kbd>F4</kbd> <kbd>e</kbd> | Edit the request (on a history entry: save it to a collection) |
+| <kbd>F5</kbd> <kbd>c</kbd> | [Copy the request as a cURL command](#curl) |
+| <kbd>F6</kbd> <kbd>i</kbd> | [Import a cURL command](#curl) |
 | <kbd>F7</kbd> <kbd>n</kbd> | New request |
 | <kbd>F8</kbd> <kbd>d</kbd> <kbd>Del</kbd> | Delete the request, collection or history entry |
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
@@ -57,6 +59,26 @@ Some terminals, laptops and tmux setups capture F-keys. The digits work instead,
 A counter such as `1-24/80` appears next to the tabs when the content is longer than the pane. Focus the Inspector with **Tab** and scroll with the arrows or <kbd>PgUp</kbd>/<kbd>PgDn</kbd>.
 
 <kbd>Esc</kbd> cancels a request while it is being sent.
+
+## Copy and import cURL {#curl}
+
+**F5** copies the selected request (or history entry) as a `curl` command for bash, zsh and similar shells:
+
+```bash
+curl 'https://api.example.com/users' \
+  -H 'authorization: Bearer '"$API_TOKEN" \
+  -H 'content-type: application/json' \
+  --data-raw '{"name":"Ada"}'
+```
+
+- <code v-pre>{{variables}}</code> from `environment.json` are filled in. <code v-pre>{{$env.NAME}}</code> becomes `"$NAME"`, so the command works in your shell without containing the value.
+- While masking is on, other secrets are copied as `[REDACTED]`, so the command is safe to share. Press <kbd>F9</kbd> first to include them.
+- It uses your system's clipboard program (`pbcopy`, `clip`, `wl-copy`, `xclip` or `xsel`). Over SSH, or without one, it asks the terminal to copy (OSC 52), which not every terminal supports.
+
+**F6** opens a box to paste a `curl` command into, such as one from API documentation or your browser's *Copy as cURL* (bash or cmd). <kbd>F2</kbd> then opens it in the editor, where you check it before saving. Nothing is run or sent, and no file is read.
+
+- Shell variables like `$TOKEN` become <code v-pre>{{$env.TOKEN}}</code>.
+- Anything that can't be taken over, such as `-k`, a proxy or a body from a file (`-d @file`), is named in the status line. File uploads (`-F`, `-T`) are refused.
 
 ## Editing requests
 

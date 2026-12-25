@@ -65,11 +65,11 @@
 <text x="175.6" y="185" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs">1</text>
 <text x="276.4" y="185" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="284.8" y="185" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
-<text x="293.2" y="185" fill="#cbd5e1" textLength="25.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">1ms</text>
-<text x="326.8" y="185" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">·</text>
-<text x="343.6" y="185" fill="#cbd5e1" textLength="92.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">12/13/2026,</text>
-<text x="444.4" y="185" fill="#cbd5e1" textLength="58.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">9:10:43</text>
-<text x="511.6" y="185" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">PM</text>
+<text x="293.2" y="185" fill="#cbd5e1" textLength="33.6" lengthAdjust="spacingAndGlyphs" opacity="0.55">33ms</text>
+<text x="335.2" y="185" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">·</text>
+<text x="352.0" y="185" fill="#cbd5e1" textLength="92.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">12/25/2026,</text>
+<text x="452.8" y="185" fill="#cbd5e1" textLength="58.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">7:37:56</text>
+<text x="520.0" y="185" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" opacity="0.55">AM</text>
 <text x="847.6" y="185" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="16.0" y="203" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <rect x="24.4" y="190" width="16.8" height="18" fill="#cbd5e1"/>
@@ -103,7 +103,7 @@
 <text x="41.2" y="257" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">201</text>
 <text x="74.8" y="257" fill="#facc15" textLength="33.6" lengthAdjust="spacingAndGlyphs">POST</text>
 <text x="133.6" y="257" fill="#cbd5e1" textLength="50.4" lengthAdjust="spacingAndGlyphs">/posts</text>
-<text x="209.2" y="257" fill="#cbd5e1" textLength="67.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">21:10:43</text>
+<text x="209.2" y="257" fill="#cbd5e1" textLength="67.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">07:37:56</text>
 <text x="276.4" y="257" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="284.8" y="257" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="310.0" y="257" fill="#cbd5e1" textLength="58.8" lengthAdjust="spacingAndGlyphs">"body":</text>
@@ -114,7 +114,7 @@
 <text x="41.2" y="275" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">200</text>
 <text x="74.8" y="275" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">GET</text>
 <text x="133.6" y="275" fill="#cbd5e1" textLength="67.2" lengthAdjust="spacingAndGlyphs">/posts/1</text>
-<text x="209.2" y="275" fill="#cbd5e1" textLength="67.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">21:10:43</text>
+<text x="209.2" y="275" fill="#cbd5e1" textLength="67.2" lengthAdjust="spacingAndGlyphs" opacity="0.55">07:37:56</text>
 <text x="276.4" y="275" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="284.8" y="275" fill="#64748b" textLength="8.4" lengthAdjust="spacingAndGlyphs">│</text>
 <text x="310.0" y="275" fill="#cbd5e1" textLength="75.6" lengthAdjust="spacingAndGlyphs">"userId":</text>
@@ -186,30 +186,36 @@
 <text x="16.0" y="563" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">201</text>
 <text x="49.6" y="563" fill="#4ade80" textLength="58.8" lengthAdjust="spacingAndGlyphs">Created</text>
 <text x="116.8" y="563" fill="#4ade80" textLength="16.8" lengthAdjust="spacingAndGlyphs">in</text>
-<text x="142.0" y="563" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">1ms</text>
+<text x="142.0" y="563" fill="#4ade80" textLength="33.6" lengthAdjust="spacingAndGlyphs">33ms</text>
 <text x="16.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">1</text>
-<rect x="24.4" y="568" width="84.0" height="18" fill="#22d3ee"/>
+<rect x="24.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
 <text x="24.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Help</text>
-<text x="116.8" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">2</text>
-<rect x="125.2" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="125.2" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Send</text>
-<text x="217.6" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">3</text>
-<rect x="226.0" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="226.0" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">View</text>
-<text x="318.4" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">4</text>
-<rect x="326.8" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="326.8" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Edit</text>
-<text x="419.2" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">7</text>
-<rect x="427.6" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="427.6" y="581" fill="#1e293b" textLength="25.2" lengthAdjust="spacingAndGlyphs">New</text>
-<text x="520.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">8</text>
-<rect x="528.4" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="528.4" y="581" fill="#1e293b" textLength="25.2" lengthAdjust="spacingAndGlyphs">Del</text>
-<text x="620.8" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">9</text>
-<rect x="629.2" y="568" width="84.0" height="18" fill="#22d3ee"/>
-<text x="629.2" y="581" fill="#1e293b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Redact</text>
-<text x="721.6" y="581" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" font-weight="700">10</text>
-<rect x="738.4" y="568" width="75.6" height="18" fill="#22d3ee"/>
-<text x="738.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Quit</text>
+<text x="100.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">2</text>
+<rect x="108.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="108.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Send</text>
+<text x="184.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">3</text>
+<rect x="192.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="192.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">View</text>
+<text x="268.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">4</text>
+<rect x="276.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="276.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Edit</text>
+<text x="352.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">5</text>
+<rect x="360.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="360.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Copy</text>
+<text x="436.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">6</text>
+<rect x="444.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="444.4" y="581" fill="#1e293b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Import</text>
+<text x="520.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">7</text>
+<rect x="528.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="528.4" y="581" fill="#1e293b" textLength="25.2" lengthAdjust="spacingAndGlyphs">New</text>
+<text x="604.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">8</text>
+<rect x="612.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="612.4" y="581" fill="#1e293b" textLength="25.2" lengthAdjust="spacingAndGlyphs">Del</text>
+<text x="688.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">9</text>
+<rect x="696.4" y="568" width="67.2" height="18" fill="#22d3ee"/>
+<text x="696.4" y="581" fill="#1e293b" textLength="50.4" lengthAdjust="spacingAndGlyphs">Redact</text>
+<text x="772.0" y="581" fill="#cbd5e1" textLength="16.8" lengthAdjust="spacingAndGlyphs" font-weight="700">10</text>
+<rect x="788.8" y="568" width="58.8" height="18" fill="#22d3ee"/>
+<text x="788.8" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Quit</text>
 </g>
 </svg>

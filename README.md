@@ -70,6 +70,8 @@ api-debugger --dir examples/.api-debugger
 | `F2` / `s` | Send the selected request, or re-send a history entry |
 | `F3` / `v` | Cycle Inspector tabs: Request → Response → Headers |
 | `F4` / `e` | Edit the request (on a history entry: save it to a collection) |
+| `F5` / `c` | Copy the request as a cURL command (secrets masked unless `F9` shows them) |
+| `F6` / `i` | Import a cURL command, e.g. from your browser's dev tools |
 | `F7` / `n` | New request |
 | `F8` / `d` / `Del` | Delete a request, collection or history entry (asks first) |
 | `F9` / `r` | Show or mask secrets |

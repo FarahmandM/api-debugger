@@ -116,6 +116,8 @@ await store.remove('users-api');
 | `interpolate(text, vars, env?)` | Fill in <code v-pre>{{name}}</code> and <code v-pre>{{$env.NAME}}</code>. `env` defaults to `process.env` |
 | `resolveRequest(request, vars, env?)` | `interpolate` applied to a `SavedRequest`'s URL, headers and body |
 | `envNames(text)` | Names of the environment variables `interpolate` would read from `text` |
+| `toCurl(request, { vars?, redact?, env? })` | A `SavedRequest` as a `curl` command for POSIX shells. Masks secrets unless `redact: false`. <code v-pre>{{$env.NAME}}</code> becomes `"$NAME"` unless `env: false` |
+| `parseCurl(command)` | A `curl` command → `{ request, notes }`, where `notes` lists what was left out. Runs nothing and reads no files. Throws if it isn't a curl command with a URL |
 | `slugify(name)` | The file-safe id used for collection files |
 | `DEFAULT_DATA_DIR` | `'.api-debugger'` |
 

@@ -12,6 +12,8 @@ const ROWS: [string, string][] = [
   ['Esc', 'Cancel the request being sent'],
   ['F3  v', 'Cycle Inspector tabs: Request → Response → Headers'],
   ['F4  e', 'Edit the request (on history: save it to a collection)'],
+  ['F5  c', 'Copy the request as a curl command'],
+  ['F6  i', 'Import a curl command'],
   ['F7  n', 'New request'],
   ['F8  d  Del', 'Delete the request, collection or history entry'],
   ['F9  r', 'Show or mask secrets'],

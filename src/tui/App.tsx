@@ -8,6 +8,7 @@ import { Key } from './keys.js';
 import { CollectionTree } from './components/CollectionTree.js';
 import { Inspector } from './components/Inspector.js';
 import { Editor } from './components/Editor.js';
+import { ImportCurl } from './components/ImportCurl.js';
 import { Help } from './components/Help.js';
 import { FKeyBar } from './components/FKeyBar.js';
 import { StatusBar } from './components/StatusBar.js';
@@ -24,10 +25,10 @@ export const App: React.FC<AppProps> = ({ store }) => (
 
 /** Digits 1–9 and 0 act as F1–F10, like Midnight Commander, for terminals that eat F-keys. */
 const DIGIT_KEYS: Record<string, string> = {
-  '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
+  '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '5': 'f5', '6': 'f6', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
 };
 const LETTER_KEYS: Record<string, string> = {
-  '?': 'f1', s: 'f2', v: 'f3', e: 'f4', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+  '?': 'f1', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
 };
 
 const Screen: React.FC = () => {
@@ -48,7 +49,7 @@ const Screen: React.FC = () => {
 
   useKeys((key: Key) => {
     const actions = store.getState();
-    if (actions.mode === 'edit') return; // the editor handles its own keys
+    if (actions.mode === 'edit' || actions.mode === 'import') return; // these handle their own keys
     if (actions.mode === 'help') return actions.toggleHelp(); // any key closes help
     if (actions.mode === 'confirm') {
       const ch = key.name === 'text' ? key.input.toLowerCase() : '';
@@ -72,6 +73,10 @@ const Screen: React.FC = () => {
         return actions.cycleView();
       case 'f4':
         return actions.openEditor();
+      case 'f5':
+        return void actions.copyCurl();
+      case 'f6':
+        return actions.openImport();
       case 'f7':
         return actions.newRequest();
       case 'f8':
@@ -117,6 +122,8 @@ const Screen: React.FC = () => {
       <Box height={mainHeight} width={columns}>
         {mode === 'edit' ? (
           <Editor width={columns} height={mainHeight} />
+        ) : mode === 'import' ? (
+          <ImportCurl width={columns} height={mainHeight} />
         ) : mode === 'help' ? (
           <Help width={columns} height={mainHeight} />
         ) : (
