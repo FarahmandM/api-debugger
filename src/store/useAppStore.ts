@@ -22,10 +22,11 @@ import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
+import { matchesWords } from '../tui/search.js';
 
 export type FocusPane = 'left' | 'right';
 export type InspectorView = 'request' | 'response' | 'headers';
-export type Mode = 'browse' | 'edit' | 'import' | 'confirm' | 'help';
+export type Mode = 'browse' | 'edit' | 'import' | 'search' | 'confirm' | 'help';
 
 export const HISTORY_ID = '__history__';
 export const MAX_HISTORY = 200;
@@ -77,9 +78,10 @@ export function literalSecrets(request: SavedRequest): string[] {
 }
 
 export type TreeItem =
-  | { type: 'collection'; collection: Collection; expanded: boolean }
+  /** `shown`: how many of its requests match the filter, while there is one. */
+  | { type: 'collection'; collection: Collection; expanded: boolean; shown?: number }
   | { type: 'request'; collection: Collection; request: SavedRequest }
-  | { type: 'history-header'; count: number; expanded: boolean }
+  | { type: 'history-header'; count: number; expanded: boolean; shown?: number }
   | { type: 'history'; index: number; entry: LogData };
 
 export interface EditorValues {
@@ -115,6 +117,11 @@ export interface AppState {
   view: InspectorView;
   scroll: number;
   mode: Mode;
+  /** Only tree items that match this are shown ('' shows all). */
+  filter: string;
+  /** Text to find in the Inspector, and which match is current (wraps around). */
+  find: string;
+  findIndex: number;
   editor: EditorState | null;
   confirm: { message: string; onYes: () => Promise<void> } | null;
   status: StatusMessage | null;
@@ -130,6 +137,15 @@ export interface AppState {
   setCursor: (index: number) => void;
   activate: () => void;
   collapse: () => void;
+  /** Starts typing a search for the focused pane. */
+  openSearch: () => void;
+  /** Applies what was typed so far. */
+  setSearch: (text: string) => void;
+  /** Stops typing; the search stays active. */
+  acceptSearch: () => void;
+  /** Removes the focused pane's search. */
+  clearSearch: () => void;
+  findNext: (step: 1 | -1) => void;
   setFocus: (pane: FocusPane) => void;
   toggleFocus: () => void;
   cycleView: () => void;
@@ -165,7 +181,44 @@ export interface StoreOptions {
 
 export const resultKey = (collectionId: string, requestId: string) => `${collectionId}/${requestId}`;
 
-function buildTree(state: Pick<AppState, 'collections' | 'history' | 'expanded'>): TreeItem[] {
+// What a tree item can be found by. Kept per object (they are never changed
+// in place), because masking every URL again on each key press is slow.
+const searchTexts = [new WeakMap<object, string>(), new WeakMap<object, string>()];
+
+function searchText(source: SavedRequest | LogData, redact: boolean): string {
+  const cache = searchTexts[redact ? 1 : 0];
+  let text = cache.get(source);
+  if (text === undefined) {
+    const { method, url } = 'request' in source ? source.request : source;
+    const label = 'request' in source ? (source.error ? 'ERR' : String(source.response.status)) : source.name;
+    // Masked like on screen: a search must not reveal what a hidden value is.
+    text = redact ? `${label} ${method} ${redactUrl(url)}` : `${label} ${method} ${url}`;
+    cache.set(source, text);
+  }
+  return text;
+}
+
+/** The tree with only what matches the filter; folders are open and empty ones left out. */
+function buildFilteredTree(state: Pick<AppState, 'collections' | 'history' | 'filter' | 'redact'>): TreeItem[] {
+  const items: TreeItem[] = [];
+  const matches = (source: SavedRequest | LogData, folder = '') =>
+    matchesWords(`${folder} ${searchText(source, state.redact)}`, state.filter);
+  for (const collection of state.collections) {
+    const requests = collection.requests.filter((r) => matches(r, collection.name));
+    if (!requests.length && !matchesWords(collection.name, state.filter)) continue;
+    items.push({ type: 'collection', collection, expanded: true, shown: requests.length });
+    for (const request of requests) items.push({ type: 'request', collection, request });
+  }
+  // The index stays the one in the whole history.
+  const entries = state.history.map((entry, index) => ({ type: 'history' as const, index, entry })).filter((h) => matches(h.entry));
+  if (entries.length) {
+    items.push({ type: 'history-header', count: state.history.length, expanded: true, shown: entries.length }, ...entries);
+  }
+  return items;
+}
+
+function buildTree(state: Pick<AppState, 'collections' | 'history' | 'expanded' | 'filter' | 'redact'>): TreeItem[] {
+  if (state.filter) return buildFilteredTree(state);
   const items: TreeItem[] = [];
   for (const collection of state.collections) {
     const expanded = state.expanded[collection.id] ?? true;
@@ -240,9 +293,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         response: { ...redacted.response, body: limitBody(redacted.response.body, MAX_HISTORY_BODY_BYTES) },
       };
       // Keep the selection on the same history entry: the new one shifts them all down.
-      const onHistory = get().selected()?.type === 'history';
+      const before = get().selected();
       set((s) => ({ history: [entry, ...s.history].slice(0, MAX_HISTORY) }));
-      if (onHistory) set({ cursor: Math.min(get().cursor + 1, get().tree().length - 1) });
+      if (before?.type === 'history') {
+        const index = get().tree().findIndex((t) => t.type === 'history' && t.entry === before.entry);
+        set({ cursor: index >= 0 ? index : Math.min(get().cursor, get().tree().length - 1) });
+      }
       try {
         await exportToJson(entry, historyFile, MAX_HISTORY);
       } catch (err) {
@@ -255,8 +311,31 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
     let inFlight: AbortController | undefined;
 
     const focusItem = (predicate: (item: TreeItem) => boolean) => {
-      const index = get().tree().findIndex(predicate);
+      let index = get().tree().findIndex(predicate);
+      if (index < 0 && get().filter) {
+        // Hidden by the filter (e.g. a request just saved): show everything again.
+        set({ filter: '' });
+        index = get().tree().findIndex(predicate);
+      }
       if (index >= 0) set({ cursor: index, scroll: 0 });
+    };
+
+    /** Changes the filter and keeps the same item selected, or else picks the first match. */
+    const setFilter = (filter: string) => {
+      const before = get().selected();
+      set({ filter });
+      const items = get().tree();
+      const same = (t: TreeItem) =>
+        t.type === before?.type &&
+        (t.type === 'request' ? t.request === (before as typeof t).request
+          : t.type === 'history' ? t.entry === (before as typeof t).entry
+          : t.type === 'collection' ? t.collection === (before as typeof t).collection
+          : true);
+      const isRequest = (t: TreeItem) => t.type === 'request' || t.type === 'history';
+      let index = items.findIndex(same);
+      if (filter && (index < 0 || !isRequest(items[index]))) index = items.findIndex(isRequest);
+      const kept = index >= 0 && same(items[index]);
+      set((s) => ({ cursor: Math.max(0, index), scroll: kept ? s.scroll : 0 }));
     };
 
     return {
@@ -271,6 +350,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       view: 'request',
       scroll: 0,
       mode: 'browse',
+      filter: '',
+      find: '',
+      findIndex: 0,
       editor: null,
       confirm: null,
       status: null,
@@ -314,6 +396,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const item = get().selected();
         if (!item) return;
         if (item.type === 'collection' || item.type === 'history-header') {
+          if (get().filter) return; // folders stay open while filtering
           const id = item.type === 'collection' ? item.collection.id : HISTORY_ID;
           set((s) => ({ expanded: { ...s.expanded, [id]: !item.expanded } }));
         } else {
@@ -326,7 +409,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const items = tree();
         const item = items[cursor];
         if (!item) return;
-        if ((item.type === 'collection' || item.type === 'history-header') && item.expanded) {
+        if ((item.type === 'collection' || item.type === 'history-header') && item.expanded && !get().filter) {
           get().activate();
           return;
         }
@@ -339,6 +422,22 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           }
         }
       },
+
+      openSearch: () => set({ mode: 'search' }),
+      setSearch: (text) => {
+        if (get().focus === 'left') setFilter(text.trimStart());
+        else set({ find: text, findIndex: 0 });
+      },
+      acceptSearch: () => {
+        set({ mode: 'browse' });
+        if (get().focus === 'left') setFilter(get().filter.trim());
+      },
+      clearSearch: () => {
+        set({ mode: 'browse' });
+        if (get().focus === 'left') setFilter('');
+        else set({ find: '', findIndex: 0 });
+      },
+      findNext: (step) => set((s) => ({ findIndex: s.findIndex + step })),
 
       setFocus: (pane) => set({ focus: pane }),
       toggleFocus: () => set((s) => ({ focus: s.focus === 'left' ? 'right' : 'left' })),

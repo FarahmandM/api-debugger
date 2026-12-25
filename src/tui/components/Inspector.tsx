@@ -1,11 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useContext, useEffect, useMemo } from 'react';
 import { Box, Text } from 'ink';
-import { useAppStore, resultKey, InspectorView, AppState } from '../../store/useAppStore.js';
+import { useAppStore, resultKey, InspectorView, AppState, StoreContext } from '../../store/useAppStore.js';
 import { LogData } from '../../core/types.js';
 import { redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
 import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
+import { findInLines, Match, MAX_MATCHES, wrapIndex } from '../search.js';
 
 export interface Line {
   text: string;
@@ -122,6 +123,32 @@ const TABS: { id: InspectorView; label: string }[] = [
   { id: 'headers', label: 'Headers' },
 ];
 
+/** A line with its matches marked; shifted sideways when the current match would be cut off. */
+function highlighted(text: string, matches: Match[], current: Match | undefined, width: number): React.ReactNode {
+  let from = 0;
+  if (current && current.start + current.length > width - 1) {
+    from = Math.max(0, Math.min(current.start - 1, current.start + current.length - Math.floor(width * 0.75)));
+  }
+  const parts: React.ReactNode[] = from > 0 ? ['…'] : [];
+  let at = from > 0 ? from + 1 : 0;
+  // Nothing beyond the pane is drawn, however long the line is.
+  const end = Math.min(text.length, from + width + 1);
+  for (const m of matches) {
+    if (m.start + m.length <= at) continue;
+    if (m.start >= end) break;
+    const start = Math.max(m.start, at);
+    parts.push(text.slice(at, start));
+    parts.push(
+      <Text key={m.start} backgroundColor={m === current ? 'yellow' : 'gray'} color={m === current ? 'black' : 'whiteBright'}>
+        {text.slice(start, m.start + m.length)}
+      </Text>
+    );
+    at = m.start + m.length;
+  }
+  parts.push(text.slice(at, Math.max(at, end)));
+  return parts;
+}
+
 export const Inspector: React.FC<{ width: number; height: number }> = ({ width, height }) => {
   const state = useAppStore((s) => s);
   const { view, scroll } = state;
@@ -131,12 +158,38 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
     [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results]
   );
 
+  const store = useContext(StoreContext)!;
+  const matches = useMemo(() => findInLines(lines, state.find), [lines, state.find]);
+  const position = wrapIndex(state.findIndex, matches.length);
+  const current: Match | undefined = matches[position];
+
   const headerRows = title ? 3 : 0;
   const bodyHeight = Math.max(1, height - headerRows);
   const maxScroll = Math.max(0, lines.length - bodyHeight);
   const offset = Math.min(scroll, maxScroll);
   const visible = lines.slice(offset, offset + bodyHeight);
+
+  // Scroll to a match when it becomes the current one, not on every render:
+  // you can still scroll away from it.
+  useEffect(() => {
+    if (!current) return;
+    const { scroll: now } = store.getState();
+    const top = Math.min(now, maxScroll);
+    if (current.line < top || current.line >= top + bodyHeight) {
+      store.setState({ scroll: Math.max(0, Math.min(maxScroll, current.line - Math.floor(bodyHeight / 2))) });
+    }
+  }, [current, state.findIndex]);
   const more = lines.length > bodyHeight;
+
+  const byLine = new Map<number, Match[]>();
+  for (const m of matches) {
+    if (m.line >= offset + bodyHeight) break; // matches are in line order
+    if (m.line >= offset) {
+      const same = byLine.get(m.line);
+      if (same) same.push(m);
+      else byLine.set(m.line, [m]);
+    }
+  }
 
   return (
     <Box flexDirection="column" width={width} height={height} overflow="hidden">
@@ -154,6 +207,11 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
                 {` ${tab.label} `}
               </Text>
             ))}
+            {state.find && (
+              <Text color={current ? 'yellow' : 'red'}>
+                {current ? `  match ${position + 1}/${matches.length}${matches.length >= MAX_MATCHES ? '+' : ''}` : '  no match'}
+              </Text>
+            )}
             {more && <Text dimColor>{`  ${offset + 1}-${offset + visible.length}/${lines.length}`}</Text>}
           </Text>
           <Text dimColor>{'─'.repeat(Math.max(0, width))}</Text>
@@ -161,7 +219,9 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
       )}
       {visible.map((line, i) => (
         <Text key={offset + i} color={line.color} bold={line.bold} dimColor={line.dim} wrap="truncate-end">
-          {line.text || ' '}
+          {byLine.has(offset + i)
+            ? highlighted(line.text, byLine.get(offset + i)!, current?.line === offset + i ? current : undefined, width)
+            : line.text || ' '}
         </Text>
       ))}
     </Box>

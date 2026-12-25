@@ -31,6 +31,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> | Jump |
 | <kbd>Enter</kbd> or <kbd>→</kbd> | Expand or collapse a folder, open a request, or cycle Inspector tabs |
 | <kbd>←</kbd> | Collapse, jump to the parent folder, or go back to the tree |
+| <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | [Search](#search) the pane you're in |
 | <kbd>F1</kbd> <kbd>?</kbd> | Help |
 | <kbd>F2</kbd> <kbd>s</kbd> | Send the selected request, or re-send a history entry |
 | <kbd>F3</kbd> <kbd>v</kbd> | Cycle Inspector tabs: Request → Response → Headers |
@@ -59,6 +60,15 @@ Some terminals, laptops and tmux setups capture F-keys. The digits work instead,
 A counter such as `1-24/80` appears next to the tabs when the content is longer than the pane. Focus the Inspector with **Tab** and scroll with the arrows or <kbd>PgUp</kbd>/<kbd>PgDn</kbd>.
 
 <kbd>Esc</kbd> cancels a request while it is being sent.
+
+## Search
+
+<kbd>/</kbd> (or <kbd>Ctrl</kbd>+<kbd>F</kbd>) searches the active pane as you type. Case doesn't matter. <kbd>Enter</kbd> keeps the search and <kbd>Esc</kbd> clears it.
+
+- **Collections:** shows only the requests and history entries that match. It looks at the collection name, request name, method, URL and, in history, the status. With several words, all of them must match: `post users` or `500 orders`.
+- **Inspector:** marks the text in the current tab and jumps to the first match. <kbd>n</kbd> and <kbd>N</kbd> go to the next and previous match (<kbd>F7</kbd> still creates a request). The search stays on when you switch tabs or select another request.
+
+While masking is on, masked values can't be found.
 
 ## Copy and import cURL {#curl}
 

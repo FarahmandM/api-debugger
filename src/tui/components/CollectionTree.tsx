@@ -15,6 +15,9 @@ function timeOf(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
 }
 
+/** "2/14" while a filter hides some, otherwise "14". */
+const count = (all: number, shown = all) => (shown === all ? `${all}` : `${shown}/${all}`);
+
 const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: boolean }> = ({
   item,
   width,
@@ -27,8 +30,8 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
     const arrow = item.expanded ? '▾' : '▸';
     const label =
       item.type === 'collection'
-        ? `${arrow} ${clean(item.collection.name)} (${item.collection.requests.length})`
-        : `${arrow} History (${item.count})`;
+        ? `${arrow} ${clean(item.collection.name)} (${count(item.collection.requests.length, item.shown)})`
+        : `${arrow} History (${count(item.count, item.shown)})`;
     return (
       <Text bold color={item.type === 'collection' ? 'cyanBright' : 'gray'} {...highlight} wrap="truncate-end">
         {truncate(label, width).padEnd(width)}
@@ -74,9 +77,11 @@ export const CollectionTree: React.FC<CollectionTreeProps> = ({ width, height, a
   const history = useAppStore((s) => s.history);
   const expanded = useAppStore((s) => s.expanded);
   const cursor = useAppStore((s) => s.cursor);
+  const filter = useAppStore((s) => s.filter);
+  const redact = useAppStore((s) => s.redact);
   const tree = useAppStore((s) => s.tree);
   // Recompute when the inputs change.
-  const items = React.useMemo(() => tree(), [tree, collections, history, expanded]);
+  const items = React.useMemo(() => tree(), [tree, collections, history, expanded, filter, redact]);
 
   const visible = Math.max(1, height);
   const start = Math.max(0, Math.min(cursor - Math.floor(visible / 2), items.length - visible));
@@ -86,6 +91,11 @@ export const CollectionTree: React.FC<CollectionTreeProps> = ({ width, height, a
       {collections.length === 0 && history.length === 0 && (
         <Text dimColor wrap="truncate-end">
           {truncate(' No collections yet. F7 creates a request.', width)}
+        </Text>
+      )}
+      {filter && items.length === 0 && (
+        <Text dimColor wrap="truncate-end">
+          {truncate(' No matches. Esc shows everything.', width)}
         </Text>
       )}
       {items.slice(start, start + visible).map((item, i) => (

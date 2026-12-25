@@ -66,6 +66,7 @@ api-debugger --dir examples/.api-debugger
 | `↑ ↓` / `j k`, `PgUp PgDn Home End` | Move the cursor (left pane) or scroll (right pane) |
 | `Enter` / `→` | Expand or collapse a folder, open a request, cycle Inspector tabs |
 | `←` | Collapse, jump to the parent, or go back to the tree |
+| `/` or `Ctrl+F` | Search: filters the tree, or finds text in the Inspector (`n` / `N` next and previous match, `Esc` clears) |
 | `F1` / `?` | Help |
 | `F2` / `s` | Send the selected request, or re-send a history entry |
 | `F3` / `v` | Cycle Inspector tabs: Request → Response → Headers |

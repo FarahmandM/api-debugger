@@ -7,6 +7,8 @@ const ROWS: [string, string][] = [
   ['PgUp PgDn Home End', 'Jump'],
   ['Enter / →', 'Expand a folder, open a request, or cycle Inspector tabs'],
   ['←', 'Collapse / go to the parent folder / back to the tree'],
+  ['/  Ctrl+F', 'Filter the tree, or find text in the Inspector (Esc clears)'],
+  ['n  N', 'Next / previous match in the Inspector'],
   ['F1  ?', 'This help'],
   ['F2  s', 'Send the selected request (or re-send a history entry)'],
   ['Esc', 'Cancel the request being sent'],

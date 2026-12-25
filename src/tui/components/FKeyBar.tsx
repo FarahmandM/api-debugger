@@ -27,6 +27,12 @@ const IMPORT: [string, string][] = [
   ['Esc', 'Cancel'],
 ];
 
+const SEARCH: [string, string][] = [
+  ['Enter', 'Keep'],
+  ['Esc', 'Clear'],
+  ['↑↓', 'Previous / next'],
+];
+
 const CONFIRM: [string, string][] = [
   ['Y', 'Yes'],
   ['N', 'No'],
@@ -34,7 +40,7 @@ const CONFIRM: [string, string][] = [
 
 /** Bottom key bar in the style of Norton/Midnight Commander. */
 export const FKeyBar: React.FC<{ width: number; mode: Mode }> = ({ width, mode }) => {
-  const keys = mode === 'edit' ? EDIT : mode === 'import' ? IMPORT : mode === 'confirm' ? CONFIRM : mode === 'help' ? [['Any', 'Close help'] as [string, string]] : BROWSE;
+  const keys = mode === 'edit' ? EDIT : mode === 'search' ? SEARCH : mode === 'import' ? IMPORT : mode === 'confirm' ? CONFIRM : mode === 'help' ? [['Any', 'Close help'] as [string, string]] : BROWSE;
   const slot = Math.max(6, Math.floor(width / keys.length));
   return (
     <Box width={width}>

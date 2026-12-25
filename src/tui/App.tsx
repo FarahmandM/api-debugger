@@ -5,6 +5,9 @@ import { AppState, StoreContext, useAppStore } from '../store/useAppStore.js';
 import { useKeys } from './hooks/useKeys.js';
 import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { Key } from './keys.js';
+import { editText } from './textEdit.js';
+import { truncate } from './theme.js';
+import { sanitizeForTerminal } from '../core/sanitize.js';
 import { CollectionTree } from './components/CollectionTree.js';
 import { Inspector } from './components/Inspector.js';
 import { Editor } from './components/Editor.js';
@@ -38,6 +41,7 @@ const Screen: React.FC = () => {
   const focus = useAppStore((s) => s.focus);
   const dataDir = useAppStore((s) => s.dataDir);
   const redact = useAppStore((s) => s.redact);
+  const filter = useAppStore((s) => s.filter);
   const store = useContext(StoreContext)!;
 
   // Title, status line and key bar take one row each.
@@ -51,6 +55,17 @@ const Screen: React.FC = () => {
     const actions = store.getState();
     if (actions.mode === 'edit' || actions.mode === 'import') return; // these handle their own keys
     if (actions.mode === 'help') return actions.toggleHelp(); // any key closes help
+    if (actions.mode === 'search') {
+      const left = actions.focus === 'left';
+      if (key.name === 'escape' || key.name === 'f10') return actions.clearSearch();
+      if (key.name === 'return' || key.name === 'tab') return actions.acceptSearch();
+      if (key.name === 'up') return left ? actions.moveCursor(-1) : actions.findNext(-1);
+      if (key.name === 'down') return left ? actions.moveCursor(1) : actions.findNext(1);
+      const value = left ? actions.filter : actions.find;
+      const edited = editText({ value, cursor: value.length }, key, false);
+      if (edited && edited.value !== value) actions.setSearch(edited.value);
+      return;
+    }
     if (actions.mode === 'confirm') {
       const ch = key.name === 'text' ? key.input.toLowerCase() : '';
       // Only Y confirms; Enter means "No", as the [y/N] prompt says.
@@ -60,6 +75,13 @@ const Screen: React.FC = () => {
     }
 
     if (key.name === 'escape' && actions.sending) return actions.cancelSend();
+
+    if (key.name === 'text' && (key.ctrl ? key.input === 'f' : key.input === '/')) return actions.openSearch();
+    if (key.name === 'escape' && (actions.focus === 'left' ? actions.filter : actions.find)) return actions.clearSearch();
+    // As in less and vim, while there is something to find.
+    if (actions.focus === 'right' && actions.find && key.name === 'text' && !key.ctrl && /^[nN]$/.test(key.input)) {
+      return actions.findNext(key.input === 'n' ? 1 : -1);
+    }
 
     let name: string = key.name;
     if (key.name === 'text' && !key.ctrl) name = DIGIT_KEYS[key.input] ?? LETTER_KEYS[key.input] ?? 'text';
@@ -128,7 +150,7 @@ const Screen: React.FC = () => {
           <Help width={columns} height={mainHeight} />
         ) : (
           <>
-            <Pane title="Collections" width={leftWidth} height={mainHeight} active={focus === 'left'}>
+            <Pane title={filter ? truncate(`Collections /${sanitizeForTerminal(filter)}`, leftWidth - 4) : 'Collections'} width={leftWidth} height={mainHeight} active={focus === 'left'}>
               <CollectionTree width={leftWidth - 2} height={paneBody} active={focus === 'left'} />
             </Pane>
             <Pane title="Inspector" width={rightWidth} height={mainHeight} active={focus === 'right'}>
