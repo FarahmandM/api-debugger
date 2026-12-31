@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { REDACTED, SavedRequest } from './types.js';
-import { interpolate, Variables } from './environment.js';
+import { interpolate, missingVariables, Variables } from './environment.js';
 import { FormPart, formatFormLine, parseFormLine, resolveForm } from './form.js';
-import { addQuery, parseAuth } from './auth.js';
+import { addQuery, isUserSecret, parseAuth } from './auth.js';
 import { isSensitiveField, redactBody, redactSecretsInText, redactHeaders, redactUrl } from './redactor.js';
 
 export interface ToCurlOptions {
@@ -111,7 +111,10 @@ export function toCurl(request: Pick<SavedRequest, 'method' | 'url' | 'headers' 
     if (!names.includes('ACCESS_TOKEN')) names.push('ACCESS_TOKEN');
     headers.push(['Authorization', `Bearer \uE000${nonce}:${names.indexOf('ACCESS_TOKEN')}\uE001`]);
   }
-  if (auth?.type === 'basic' && !hasHeader('authorization')) user = `${fill(auth.user)}:${secret(fill(auth.password))}`;
+  if (auth?.type === 'basic' && !hasHeader('authorization')) {
+    const [name, password] = [fill(auth.user), fill(auth.password)];
+    user = `${isUserSecret(password) ? secret(name) : name}:${password && secret(password)}`;
+  }
   if (auth?.type === 'apikey' && auth.in === 'header' && !hasHeader(auth.name)) headers.push([auth.name, secret(fill(auth.value))]);
   if (auth?.type === 'apikey' && auth.in === 'query') {
     const value = secret(fill(auth.value));
@@ -314,6 +317,9 @@ export function parseCurl(command: string): ParsedCurl {
   if (!/^(?:.*[\\/])?curl(?:\.exe)?$/i.test(words[0] ?? '')) throw new Error('This is not a curl command');
 
   const notes = new Set<string>();
+  // A page that you copied this from can have put them there.
+  const variables = missingVariables(command);
+  if (variables.length) notes.add(`it uses your variables ${variables.map((n) => `{{${n}}}`).join(', ')}, so check where they go`);
   const urls: string[] = [];
   const headers: [string, string][] = [];
   const data: string[] = [];
@@ -400,7 +406,7 @@ export function parseCurl(command: string): ParsedCurl {
       case 'head': head = true; break;
       case 'compressed': compressed = true; break;
       default:
-        if (UNSUPPORTED[name]) notes.add(`--${name} was skipped: ${UNSUPPORTED[name]}`);
+        if (Object.hasOwn(UNSUPPORTED, name)) notes.add(`--${name} was skipped: ${UNSUPPORTED[name]}`);
     }
   };
 

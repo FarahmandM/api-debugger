@@ -42,7 +42,7 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
   }
 
   if (item.type === 'request') {
-    const method = item.request.method.padEnd(7);
+    const method = clean(item.request.method).padEnd(7);
     // Deep folders still leave room for the name.
     const indent = '  '.repeat(Math.min(item.depth, Math.max(1, Math.floor(width / 6))));
     const rest = width - indent.length - method.length;
@@ -70,7 +70,7 @@ const Row: React.FC<{ item: TreeItem; width: number; selected: boolean; active: 
     <Text {...highlight} wrap="truncate-end">
       {'  '}
       <Text color={statusColor(entry.error ? 0 : entry.response.status)}>{status.padEnd(4)}</Text>
-      <Text color={methodColor(entry.request.method)}>{entry.request.method.padEnd(7)}</Text>
+      <Text color={methodColor(entry.request.method)}>{clean(entry.request.method).padEnd(7)}</Text>
       {truncate(clean(target), rest).padEnd(Math.max(0, rest))}
       <Text dimColor> {time}</Text>
     </Text>

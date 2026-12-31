@@ -38,6 +38,7 @@ Some secrets are recognisable by their format, so they are masked wherever they 
 
 - JSON Web Tokens (`eyJ….eyJ….…`)
 - `Bearer …` and `Basic …` credentials (the word stays, the value is masked)
+- Passwords in URLs (`https://user:password@host`), and the user name when the password is empty or a single character, because some APIs take a key there
 - PEM private keys (`-----BEGIN … PRIVATE KEY-----`)
 - GitHub (`ghp_…`, `github_pat_…`), npm (`npm_…`), Stripe (`sk_live_…`, `rk_test_…`), Slack (`xoxb-…`), AWS (`AKIA…`), Google (`AIza…`) and OpenAI/Anthropic-style (`sk-…`) keys
 

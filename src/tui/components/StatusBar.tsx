@@ -50,7 +50,7 @@ export const StatusBar: React.FC<{ width: number }> = ({ width }) => {
   return (
     <Box width={width}>
       <Text color={sending ? 'yellow' : status ? TONES[status.tone] : 'gray'} wrap="truncate-end">
-        {truncate(status?.text ?? 'Tab switches panes · ↑↓ move · Enter opens · / searches', width)}
+        {truncate(status ? clean(status.text) : 'Tab switches panes · ↑↓ move · Enter opens · / searches', width)}
       </Text>
     </Box>
   );

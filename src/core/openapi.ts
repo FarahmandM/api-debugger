@@ -24,6 +24,8 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
 const MAX_DEPTH = 6;
 /** Sample values per body. Schemas that refer to each other could grow without end. */
 const MAX_VALUES = 500;
+/** Steps for the whole file: thousands of operations can share one large part, and each would get a copy. */
+const MAX_STEPS = 5_000_000;
 
 export const isOpenApi = (root: unknown): root is Json => isObject(root) && (typeof root.openapi === 'string' || root.swagger !== undefined);
 
@@ -40,6 +42,7 @@ export function readOpenApi(root: Json, base = 'base'): OpenApiImport {
 class Reader {
   private notes = new Set<string>();
   private left = 0;
+  private steps = MAX_STEPS;
   /** Schemas and properties looked at per operation: `allOf` can refer to itself many times over. */
   private work = 0;
   private known = new WeakMap<object, Json>();
@@ -121,10 +124,12 @@ class Reader {
   }
 
   private operation(path: string, method: string, item: Json, operation: Json): SavedRequest {
+    const full = this.steps > 0;
+    if (!full) this.notes.add('this description is very large: its last requests have no parameters or body');
     this.work = 20_000;
     // The operation's parameters replace the path's with the same name and place.
     const parameters = new Map<string, Json>();
-    for (const p of [...this.list(item.parameters), ...this.list(operation.parameters)]) parameters.set(`${text(p.in)} ${text(p.name)}`, p);
+    for (const p of full ? [...this.list(item.parameters), ...this.list(operation.parameters)] : []) parameters.set(`${text(p.in)} ${text(p.name)}`, p);
     const all = [...parameters.values()];
     const required = (place: string) => all.filter((p) => p.in === place && p.required === true);
 
@@ -141,7 +146,8 @@ class Reader {
     const headers: [string, string][] = required('header')
       .filter((p) => !/^(accept|content-type|authorization)$/i.test(text(p.name)))
       .map((p) => [text(p.name), (this.example(p) ?? variable(text(p.name))).replace(/[\r\n]+/g, ' ')]);
-    const body = this.body(operation, all);
+    const body = full ? this.body(operation, all) : {};
+    this.steps -= 10 + parameters.size + (20_000 - this.work);
     if (body.type) headers.push(['Content-Type', body.type]);
 
     const auth = operation.security === undefined ? undefined : this.auth(operation.security);
@@ -321,6 +327,7 @@ class Reader {
     const formats: Record<string, string> = {
       'date-time': '2025-01-01T00:00:00Z', date: '2025-01-01', email: 'user@example.com', uuid: '00000000-0000-0000-0000-000000000000', uri: 'https://example.com',
     };
-    return formats[text(schema.format)] ?? 'string';
+    const format = text(schema.format);
+    return Object.hasOwn(formats, format) ? formats[format] : 'string';
   }
 }

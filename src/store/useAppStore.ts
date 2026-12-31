@@ -196,7 +196,20 @@ const folderKey = (collection: Collection, path: string) => `${collection.id}\n$
 
 /** Adds a collection's folders and requests, going into the folders that are open. */
 function addEntries(items: TreeItem[], collection: Collection, requests: SavedRequest[], isOpen: (path: string) => boolean, filtered = false) {
-  const inside = (list: SavedRequest[], path: string) => list.filter((r) => isInFolder(r, path)).length;
+  // Counted in one go: looking through all requests for each folder takes very long in large collections.
+  const count = (list: SavedRequest[]) => {
+    const counts = new Map<string, number>();
+    for (const { folder } of list) {
+      for (let at = folder ? 0 : -1; folder && at !== -1; ) {
+        at = folder.indexOf('/', at + 1);
+        const path = at === -1 ? folder : folder.slice(0, at);
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+  const all = count(collection.requests);
+  const matching = filtered ? count(requests) : all;
   const add = (folder: Folder, depth: number) => {
     for (const entry of folder.entries) {
       if (!isFolder(entry)) items.push({ type: 'request', collection, request: entry, depth });
@@ -204,8 +217,8 @@ function addEntries(items: TreeItem[], collection: Collection, requests: SavedRe
         const { name, path } = entry;
         const expanded = isOpen(path);
         items.push({
-          type: 'folder', collection, path, name, depth, expanded, count: inside(collection.requests, path),
-          ...(filtered ? { shown: inside(requests, path) } : {}),
+          type: 'folder', collection, path, name, depth, expanded, count: all.get(path) ?? 0,
+          ...(filtered ? { shown: matching.get(path) ?? 0 } : {}),
         });
         if (expanded) add(entry, depth + 1);
       }

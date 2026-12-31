@@ -155,7 +155,8 @@ class CollectionReader {
     switch (raw.mode) {
       case 'raw': {
         const options = isObject(raw.options) && isObject(raw.options.raw) ? raw.options.raw : {};
-        const type = { json: 'application/json', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript' }[text(options.language)];
+        const types = new Map([['json', 'application/json'], ['xml', 'application/xml'], ['html', 'text/html'], ['javascript', 'application/javascript']]);
+        const type = types.get(text(options.language));
         return { body: fixNames(text(raw.raw)), type };
       }
       case 'urlencoded': {

@@ -54,6 +54,12 @@ export function parseAuth(text: string): Auth {
   throw new Error('Invalid auth. Use "bearer <token>", "basic <user>:<password>", "apikey <Header>: <value>", "apikey ?<parameter>=<value>", "oauth2 <token URL> <client id>:<client secret>" or "none"');
 }
 
+/**
+ * Some APIs take a key as the user name, with an empty password (Stripe) or
+ * a meaningless one like `x`. Then the user name is the secret.
+ */
+export const isUserSecret = (password: string) => password.length <= 1;
+
 /** What an `auth` adds to a request once its placeholders are filled in. */
 export interface AppliedAuth {
   header?: [name: string, value: string];
@@ -75,8 +81,9 @@ export function applyAuth(text: string, fill: (text: string) => string): Applied
     }
     case 'basic': {
       const password = fill(auth.password);
-      const encoded = Buffer.from(`${fill(auth.user)}:${password}`).toString('base64');
-      return { header: ['Authorization', `Basic ${encoded}`], secrets: [password, encoded] };
+      const user = fill(auth.user);
+      const encoded = Buffer.from(`${user}:${password}`).toString('base64');
+      return { header: ['Authorization', `Basic ${encoded}`], secrets: [isUserSecret(password) ? user : password, encoded] };
     }
     case 'apikey': {
       const value = fill(auth.value);
@@ -117,7 +124,7 @@ export function describeAuth(text: string): string {
       case 'bearer':
         return `bearer ${mask(auth.token)}`;
       case 'basic':
-        return `basic ${auth.user}:${mask(auth.password)}`;
+        return `basic ${isUserSecret(auth.password) ? mask(auth.user) : auth.user}:${mask(auth.password)}`;
       case 'apikey':
         return auth.in === 'query' ? `apikey ?${auth.name}=${mask(auth.value)}` : `apikey ${auth.name}: ${mask(auth.value)}`;
       case 'oauth2':

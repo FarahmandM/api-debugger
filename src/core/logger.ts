@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { LogData } from './types.js';
 import { redactLog } from './redactor.js';
 import { formatBody } from './body.js';
-import { sanitizeForTerminal as clean } from './sanitize.js';
+import { safeLines as clean } from './sanitize.js';
 
 export interface FormatOptions {
   verbose?: boolean;

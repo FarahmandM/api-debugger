@@ -4,6 +4,7 @@ import { EditorValues, StoreContext, useAppStore } from '../../store/useAppStore
 import { useKeys } from '../hooks/useKeys.js';
 import { editText, TextState } from '../textEdit.js';
 import { HTTP_METHODS } from '../../core/types.js';
+import { maskControls } from '../../core/sanitize.js';
 import { methodColor, truncate } from '../theme.js';
 
 const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?: string }[] = [
@@ -23,7 +24,8 @@ const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?
 
 type Fields = Record<keyof EditorValues, TextState>;
 
-function renderWithCursor(text: string, cursor: number | null, width: number): React.ReactNode {
+function renderWithCursor(raw: string, cursor: number | null, width: number): React.ReactNode {
+  const text = maskControls(raw);
   if (cursor === null) return truncate(text, width) || ' ';
   // Keep the cursor visible in long lines.
   const start = Math.max(0, cursor - width + 2);

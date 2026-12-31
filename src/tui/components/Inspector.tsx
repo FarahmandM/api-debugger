@@ -47,8 +47,8 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
   if (item.type === 'collection') {
     return {
       lines: [
-        { text: item.collection.name, bold: true },
-        { text: `${item.collection.requests.length} request(s) · ${state.dataDir}/collections/${item.collection.id}.json`, dim: true },
+        { text: clean(item.collection.name), bold: true },
+        { text: clean(`${item.collection.requests.length} request(s) · ${state.dataDir}/collections/${item.collection.id}.json`), dim: true },
         ...(item.collection.auth ? [{ text: clean(`Auth: ${state.redact ? describeAuth(item.collection.auth) : item.collection.auth}`) }] : []),
         { text: '' },
         { text: 'Enter collapses/expands · F7 adds a request · F8 deletes the collection', dim: true },
@@ -176,7 +176,7 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     }
   }
 
-  return { title: shown, lines };
+  return { title: { ...shown, method: clean(shown.method) }, lines };
 }
 
 const TABS: { id: InspectorView; label: string }[] = [

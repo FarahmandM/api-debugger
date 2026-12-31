@@ -141,7 +141,7 @@ test('names from a collection cannot fake lines or CI commands in the output', a
   assert.equal(await runCollectionCommand('c', { dir }, { stdout: (s) => out.push(s), stderr: (s) => out.push(s) }), 1);
   const lines = out.join('\n').replace(/\x1b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim());
   assert.ok(!lines.some((l) => l.startsWith('::')) && !lines.includes('✓ GET fine'), lines.join('\n'));
-  assert.equal(oneLine(' ##[error]x'), '> ##[error]x');
+  assert.equal(oneLine(' ##[error]x'), '> # #[error]x');
 });
 
 test('links to endless files are skipped', { skip: process.platform === 'win32' }, async () => {

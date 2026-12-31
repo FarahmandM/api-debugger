@@ -20,6 +20,11 @@ const TYPES: Record<string, string> = {
   txt: 'text/plain', md: 'text/markdown', html: 'text/html', mp3: 'audio/mpeg', mp4: 'video/mp4',
 };
 
+const typeOf = (file: string): string => {
+  const extension = path.extname(file).slice(1).toLowerCase();
+  return Object.hasOwn(TYPES, extension) ? TYPES[extension] : 'application/octet-stream';
+};
+
 /**
  * Parses a form field written as in curl's `-F`: `name=value`,
  * `name=@path/to/file` or `name=@file;type=image/png;filename=other.png`.
@@ -76,7 +81,7 @@ export async function buildFormData(parts: FormPart[]): Promise<FormData> {
     try {
       const stat = await fs.stat(part.file);
       if (!stat.isFile()) throw new Error('not a file');
-      const type = part.type || TYPES[path.extname(part.file).slice(1).toLowerCase()] || 'application/octet-stream';
+      const type = part.type || typeOf(part.file);
       form.append(part.name, await openAsBlob(part.file, { type }), part.filename || path.basename(part.file));
     } catch (err) {
       const { code, message } = err as NodeJS.ErrnoException;

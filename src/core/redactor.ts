@@ -57,7 +57,9 @@ const SECRET_VALUE_PATTERNS: { pattern: RegExp; replace: string | ((match: strin
     },
   },
   // Passwords in URLs inside text: postgres://user:password@host
-  { pattern: /(:\/\/[^\s/?#@:"'<>]{0,100}:)(?!%5BREDACTED%5D@)[^\s/?#@"'<>]{1,200}@/g, replace: `$1${REDACTED}@` },
+  { pattern: /(:\/\/[^\s/?#@:"'<>]{0,100}:)(?!%5BREDACTED%5D@)[^\s/?#"'<>]{1,200}@/g, replace: `$1${REDACTED}@` },
+  // Keys that are sent as the user name: https://key:@host
+  { pattern: /(:\/\/)(?!%5BREDACTED%5D:@)[^\s/?#@:"'<>]{1,200}:@/g, replace: `$1${REDACTED}:@` },
   // GitHub, npm, Stripe, Slack, AWS, Google, OpenAI-style and Anthropic keys
   { pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{22,})/g, replace: REDACTED },
   { pattern: /\bnpm_[A-Za-z0-9]{36}\b/g, replace: REDACTED },
@@ -247,12 +249,13 @@ export function redactUrl(input: string, extra?: ExtraNames): string {
 }
 
 function redactUserinfo(url: string): string {
-  const match = /^([a-z][a-z\d+\-.]*:\/\/)([^/?#@]*)@/i.exec(url);
+  // Up to the last @, because a password can hold one too.
+  const match = /^([a-z][a-z\d+\-.]*:\/\/)([^/\\?#]*)@/i.exec(url);
   if (!match) return url;
   const userinfo = match[2];
   const colon = userinfo.indexOf(':');
   // A lone user name can be a token too (https://TOKEN@host), so mask it unless a password follows.
-  const masked = colon === -1 ? encodeURIComponent(REDACTED) : `${userinfo.slice(0, colon)}:${encodeURIComponent(REDACTED)}`;
+  const masked = colon === -1 ? encodeURIComponent(REDACTED) : colon >= userinfo.length - 2 ? `${encodeURIComponent(REDACTED)}${userinfo.slice(colon)}` : `${userinfo.slice(0, colon)}:${encodeURIComponent(REDACTED)}`;
   return `${match[1]}${masked}@${url.slice(match[0].length)}`;
 }
 
@@ -313,6 +316,19 @@ export function containsPlaceholder(value: unknown): boolean {
   return containsRedacted(text) || text.includes(TOO_DEEP) || text.includes('[Circular]');
 }
 
+/** A secret as it is written, and as it looks inside URLs, form bodies and JSON text. */
+function spellings(secret: string): string[] {
+  if (/^[\w.~-]*$/.test(secret)) return [secret];
+  const text = (secret as string & { toWellFormed(): string }).toWellFormed(); // encoding throws on half a surrogate pair
+  const url = new URL('http://x/');
+  url.search = `?${text}`;
+  url.pathname = `/${text}`;
+  return [
+    secret, encodeURIComponent(text), new URLSearchParams([['', text]]).toString().slice(1),
+    url.search.slice(1), url.pathname.slice(1), JSON.stringify(secret).slice(1, -1),
+  ].filter((s) => s.length >= 4);
+}
+
 /**
  * Masks the given secret values wherever they appear (also URL-encoded), at
  * any depth, whatever their field is called. Used for values that are known
@@ -320,8 +336,7 @@ export function containsPlaceholder(value: unknown): boolean {
  * shorter than 4 characters are ignored: masking every "1" helps nobody.
  */
 export function redactValues<T>(value: T, secrets: readonly string[]): T {
-  const list = [...new Set(secrets.filter((s) => s.length >= 4))]
-    .flatMap((s) => [s, encodeURIComponent(s)])
+  const list = [...new Set([...new Set(secrets.filter((s) => s.length >= 4))].flatMap(spellings))]
     .sort((a, b) => b.length - a.length);
   if (!list.length) return value;
   const inText = (text: string) => list.reduce((out, secret) => out.split(secret).join(REDACTED), text);

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { executeRequest } from './core/fetcher.js';
-import { oneLine, sanitizeForTerminal } from './core/sanitize.js';
+import { oneLine, safeLines, sanitizeForTerminal } from './core/sanitize.js';
 import { parseHeaderLines } from './core/headers.js';
 import { formatLog } from './core/logger.js';
 import { exportToJson, readLogFile } from './core/history.js';
@@ -96,7 +96,7 @@ export async function runRequestCommand(
   try {
     vars = await loadEnvironment(opts.dir ?? DEFAULT_DATA_DIR, opts.env);
   } catch (err) {
-    io.stderr(`error: ${(err as Error).message}`);
+    io.stderr(`error: ${safeLines((err as Error).message)}`);
     return 1;
   }
   const fill = (s: string) => interpolate(s, vars);
@@ -121,7 +121,7 @@ export async function runRequestCommand(
     body = data === undefined ? undefined : fill(data);
     if (form) headers = withoutContentType(headers);
   } catch (err) {
-    io.stderr(`error: ${(err as Error).message}`);
+    io.stderr(`error: ${safeLines((err as Error).message)}`);
     return 1;
   }
 
@@ -194,7 +194,7 @@ export async function runRequestCommand(
 
   if (opts.raw) {
     if (error) {
-      io.stderr(`error: ${sanitizeForTerminal(mask(data).error ?? error.message)}`);
+      io.stderr(`error: ${safeLines(mask(data).error ?? error.message)}`);
     } else if (tooLarge) {
       io.stderr('error: the response body is larger than --max-body allows');
       return 1;
@@ -282,7 +282,6 @@ function findRequests(collections: Collection[], target: string): RunItem[] {
  * passed, otherwise 1.
  */
 export async function runCollectionCommand(target: string, opts: RunCommandOptions, io: CommandIO = defaultIO): Promise<number> {
-  const clean = sanitizeForTerminal;
   const redact = opts.redact !== false;
   const dir = opts.dir ?? DEFAULT_DATA_DIR;
   try {
@@ -340,7 +339,7 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
     io.stdout((failed ? chalk.red : chalk.green)(`${summary} (${Math.round(performance.now() - start)}ms)`));
     return failed ? 1 : 0;
   } catch (err) {
-    io.stderr(`error: ${clean((err as Error).message)}`);
+    io.stderr(`error: ${safeLines((err as Error).message)}`);
     return 1;
   }
 }
@@ -428,7 +427,6 @@ async function parseImport(content: string, dir: string): Promise<PostmanImport>
 
 /** Implements `api-debugger import <file>` for OpenAPI descriptions, HAR files, and Postman collections and environments. */
 export async function runImportCommand(file: string, opts: { dir?: string }, io: CommandIO = defaultIO): Promise<number> {
-  const clean = sanitizeForTerminal;
   const dir = opts.dir ?? DEFAULT_DATA_DIR;
   try {
     const { kind, name, auth, requests, variables, notes } = await parseImport(file === '-' ? await io.readStdin() : await fs.readFile(file, 'utf8'), dir);
@@ -460,7 +458,7 @@ export async function runImportCommand(file: string, opts: { dir?: string }, io:
     for (const note of notes) io.stderr(`note: ${oneLine(note)}`);
     return 0;
   } catch (err) {
-    io.stderr(`error: ${clean((err as Error).message)}`);
+    io.stderr(`error: ${safeLines((err as Error).message)}`);
     return 1;
   }
 }

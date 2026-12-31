@@ -183,6 +183,8 @@ If someone changes the collection to send the variable anywhere else, the run st
     API_TOKEN: ${{ secrets.API_TOKEN }}
 ```
 
+Commands for the CI system in a name or a response, such as `##vso[…]` or `::add-mask::`, are printed with a space in them (`# #vso[…]`), so a server can't run them. This doesn't apply to `--raw`, which prints a response unchanged.
+
 With `--junit report.xml`, GitLab, Jenkins and others can show each request as a test. For GitLab:
 
 ```yaml
