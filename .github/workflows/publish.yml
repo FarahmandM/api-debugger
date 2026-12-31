@@ -25,17 +25,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # No `registry-url` here: it would write an .npmrc with a placeholder
       # token that npm falls back to when the trusted-publishing exchange
       # fails, hiding the real error behind a 404.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
+          # No cache: another workflow's cache must not end up in a release.
+          package-manager-cache: false
 
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install -g npm@latest
