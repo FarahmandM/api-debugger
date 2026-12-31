@@ -65,6 +65,8 @@ const equalText = (a: unknown, b: unknown) => {
 class Differ {
   readonly entries: DiffEntry[] = [];
   private path: (string | number)[] = [];
+  /** Results of `same`: without them, nested values would be compared again at every level. */
+  private known = new WeakMap<object, WeakMap<object, boolean>>();
 
   constructor(private patterns: string[][]) {}
 
@@ -104,6 +106,15 @@ class Differ {
 
   private same(a: unknown, b: unknown, depth: number): boolean {
     if (a === b || this.ignored()) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    let results = this.known.get(a);
+    if (!results) this.known.set(a, (results = new WeakMap()));
+    let result = results.get(b);
+    if (result === undefined) results.set(b, (result = this.sameObjects(a, b, depth)));
+    return result;
+  }
+
+  private sameObjects(a: object, b: object, depth: number): boolean {
     if (depth >= MAX_DEPTH) return equalText(a, b);
     if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => this.at(i, () => this.same(v, b[i], depth + 1)));
     if (isObject(a) && isObject(b)) {
@@ -112,7 +123,7 @@ class Differ {
         Object.keys(b).every((k) => has(a, k) || this.at(k, () => this.ignored()))
       );
     }
-    return typeof a === typeof b && equalText(a, b);
+    return Array.isArray(a) === Array.isArray(b) && equalText(a, b); // numbers kept as text
   }
 
   private compare(a: unknown, b: unknown, depth: number) {
