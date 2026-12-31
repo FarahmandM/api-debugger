@@ -63,6 +63,73 @@ Later requests can then use <code v-pre>Authorization: Bearer {{token}}</code>. 
 
 Saved values are kept in memory only, until the run ends, or in the TUI until you quit or switch the environment. Values that look secret by name (such as `token`) are masked wherever they show up.
 
+## Wait and retry
+
+Some things take a while: a job that runs, an order that ships. The **Retry** field sends a request again until it passes:
+
+```json
+{
+  "name": "Wait for the report",
+  "method": "GET",
+  "url": "{{base}}/reports/{{id}}",
+  "retry": "10 every 2s",
+  "checks": ["json.state == \"done\""]
+}
+```
+
+This sends it at most 10 times, 2 seconds apart (`ms`, `s` and `m` work, and without `every` it's one second). It passes as soon as all checks do. The TUI does the same, and <kbd>Esc</kbd> stops it.
+
+For a flaky server, use `--retry` instead, for all requests:
+
+```bash
+api-debugger run users-api --retry 3
+```
+
+That only repeats a request when the server can't be reached, or answers with 408, 429, 502, 503 or 504. It waits 1, 2, 4… seconds, or as long as the server's `Retry-After` header asks (at most a minute). `POST` and `PATCH` are never repeated this way, because they could do something twice. Give such a request its own `retry` if that's fine.
+
+## Run with a data file
+
+```bash
+api-debugger run users-api --data users.csv
+```
+
+```
+user,password,role
+ada,secret-1,admin
+bob,secret-2,guest
+```
+
+The whole collection, folder or request runs once per row, and the columns are variables: <code v-pre>{{user}}</code>, <code v-pre>{{role}}</code>. They win over the environment's variables, and work in checks too.
+
+- The first line of a CSV file holds the names. Commas, semicolons and tabs work as separators. A JSON file holds a list of objects.
+- Every row starts afresh, without the cookies and saved values of the one before.
+- Columns that look secret by name, such as `password`, are masked in the output.
+- [Permissions](#permissions) are checked for all rows before anything is sent.
+
+## Compare two runs
+
+Save the responses of both runs, then compare them:
+
+```bash
+api-debugger run users-api --env staging -o staging.json
+api-debugger run users-api --env production -o production.json
+api-debugger diff staging.json production.json --ignore json.updatedAt
+```
+
+```
+= GET https://api.example.com/health
+≠ GET https://api.example.com/users/1
+    ~ json.role: "guest" → "admin"
+    + json.team: "core"
+1 of 2 different
+```
+
+It compares the status and the body, and with `--headers` the response headers. `--ignore` leaves out what always changes, such as `json.updatedAt`, `json.items[*].id` or `header.etag`, and can be repeated. It exits with `0` when nothing differs, `1` when something does, and `2` on errors.
+
+`-o` adds to a file that exists, so use new files for each comparison. Masked values can't be compared.
+
+In the TUI, [mark a response](./tui#compare) to compare others with it.
+
 ## Permissions
 
 The TUI asks before a request sends environment variables or uploads files. `run` can't ask, so it stops **before sending anything** and tells you what to allow:
@@ -99,9 +166,13 @@ If someone changes the collection to send the variable anywhere else, the run st
 | `--allow-env <names>` | Environment variables the requests may send, as `NAME@host`, or `NAME` for any host |
 | `--allow-upload` | Allow file uploads from the current folder |
 | `--no-cookies` | Don't keep [cookies](./collections#cookies) between the requests |
+| `--data <file>` | Run once per row of a [CSV or JSON file](#run-with-a-data-file) |
+| `--retry <times>` | [Send again](#wait-and-retry) when the server is unreachable or overloaded |
+| `--junit <file>` | Write a [JUnit XML report](#in-ci) |
+| `--cacert`, `--cert`, `--key`, `--cert-host` | [Certificates](./cli#certificates) |
 | `--bail` | Stop after the first failure |
 | `-t, --timeout <ms>` | Abort each request after this long (default 30000) |
-| `-o, --output <file>` | Append the exchanges to a JSON log file (redacted unless `--no-redact`) |
+| `-o, --output <file>` | Append the exchanges to a JSON log file, or a [HAR file](./collections#har) with a name ending in `.har` (redacted unless `--no-redact`) |
 | `--dir <path>` | Data directory (default `.api-debugger`) |
 
 ## In CI
@@ -111,5 +182,18 @@ If someone changes the collection to send the variable anywhere else, the run st
   env:
     API_TOKEN: ${{ secrets.API_TOKEN }}
 ```
+
+With `--junit report.xml`, GitLab, Jenkins and others can show each request as a test. For GitLab:
+
+```yaml
+api-tests:
+  script: npx api-debugger run users-api --junit report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+```
+
+The report holds the names of the requests and why they failed, with secrets masked. It isn't written when a run stops because of missing permissions.
 
 Requests run one after another and stop on nothing by default, so you see every failure at once. Nothing is written to `history.json`.

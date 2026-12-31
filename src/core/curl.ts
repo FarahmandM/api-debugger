@@ -292,8 +292,8 @@ const LONG_VALUE_OPTIONS = new Set([
 const SHORT_FLAGS: Record<string, string> = { G: 'get', I: 'head', k: 'insecure', ':': 'next' };
 /** Options that change the request in a way API Debugger can't copy. */
 const UNSUPPORTED: Record<string, string> = {
-  insecure: 'certificates are always checked', proxy: 'proxies are not supported', cert: 'client certificates are not supported',
-  key: 'client certificates are not supported', 'aws-sigv4': 'AWS signing is not supported', 'unix-socket': 'Unix sockets are not supported',
+  insecure: 'certificates are always checked', proxy: 'proxies are not supported', cert: 'start API Debugger with --cert instead',
+  key: 'start API Debugger with --key instead', cacert: 'start API Debugger with --cacert instead', 'aws-sigv4': 'AWS signing is not supported', 'unix-socket': 'Unix sockets are not supported',
   resolve: 'custom DNS is not supported', 'connect-to': 'custom DNS is not supported', config: 'config files are not read',
   range: 'add a Range header instead', next: 'only the first request was imported', 'url-query': 'add it to the URL instead',
 };

@@ -1,4 +1,4 @@
-import { LogData, REDACTED } from './types.js';
+import { LogData, REDACTED, SavedRequest } from './types.js';
 import { formatBody, isRawJson, parseJson } from './body.js';
 import { interpolate, Variables } from './environment.js';
 import { isSensitiveField, isSensitiveHeader, redactBody, redactHeaders, redactSecretsInText, redactValues } from './redactor.js';
@@ -219,5 +219,21 @@ export function readSaved(save: Record<string, string>, log: LogData): SavedValu
   return out;
 }
 
+
 /** True when one of the checks is about the status code. */
 export const checksStatus = (checks: string[]): boolean => checks.some((line) => /^\s*status\b/.test(line));
+
+export interface Evaluation extends SavedValues {
+  checks: CheckResult[];
+  /** It arrived, holds all values to save, passes its checks, and is below 400 unless a check is about the status. */
+  ok: boolean;
+}
+
+/** Judges the response to a saved request. */
+export function evaluate(request: SavedRequest, log: LogData, vars: Variables, secrets: readonly string[] = []): Evaluation {
+  if (log.error) return { values: {}, secrets: [], missing: [], checks: [], ok: false };
+  const saved = readSaved(request.save ?? {}, log);
+  const checks = runChecks(request.checks ?? [], log, { ...vars, ...saved.values }, [...secrets, ...saved.secrets]);
+  const refused = log.response.status >= 400 && !checksStatus(request.checks ?? []);
+  return { ...saved, checks, ok: !refused && !saved.missing.length && checks.every((c) => c.ok) };
+}

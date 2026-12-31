@@ -147,16 +147,19 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 | `--raw` | Print only the response body, for piping into `jq` and friends |
 | `--fail` | Exit with code 22 for HTTP status ≥ 400 |
 | `--max-body <bytes>` | Largest response body to read (default 10 MB) |
+| `--cacert`, `--cert`, `--key`, `--cert-host` | [Company and client certificates](https://api-debugger.js.org/guide/cli#certificates) |
 | `--dir <path>` | Where to read `environment.json` from (default `.api-debugger`) |
 
 ### Run a collection as a test
 
 ```bash
 api-debugger run users-api --env staging --allow-env API_TOKEN@staging.example.com
-api-debugger import openapi.yaml                   # or a Postman collection
+api-debugger run users-api --data users.csv --junit report.xml   # once per row, with a CI report
+api-debugger diff before.json after.json            # compare the responses of two runs (-o)
+api-debugger import openapi.yaml                   # or a Postman collection, or a browser's HAR file
 ```
 
-Saved requests can have `checks` (`"status == 200"`, `"json.items.length > 0"`) and `save` response values for the next request (`"token": "json.access_token"`). `run` exits with `1` when something fails, and sends no environment variable or file you haven't allowed. **Full guide → [Run & test](https://api-debugger.js.org/guide/testing)**
+Saved requests can have `checks` (`"status == 200"`, `"json.items.length > 0"`) and `save` response values for the next request (`"token": "json.access_token"`), or `retry` until they pass (`"10 every 2s"`). `run` exits with `1` when something fails, and sends no environment variable or file you haven't allowed. **Full guide → [Run & test](https://api-debugger.js.org/guide/testing)**
 
 Exit codes: `0` success, `1` network or usage error, `22` HTTP error with `--fail`.
 

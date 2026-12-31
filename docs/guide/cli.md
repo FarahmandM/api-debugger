@@ -18,7 +18,9 @@ api-debugger <method> <url> [options]
 | `head <url>` | `HEAD` |
 | `options <url>` | `OPTIONS` |
 | `run <collection>` | [Send saved requests and check the responses](./testing) |
-| `import <file>` | Import an [OpenAPI description](./collections#import-from-openapi), or a [Postman collection or environment](./collections#import-from-postman) |
+| `diff <before> <after>` | [Compare the responses](./testing#compare-two-runs) in two log files |
+| `export <file.har>` | Write the history as a [HAR file](./collections#har) |
+| `import <file>` | Import an [OpenAPI description](./collections#import-from-openapi), a [HAR file](./collections#har), or a [Postman collection or environment](./collections#import-from-postman) |
 | `request <method> <url>` | Any other method, e.g. `request PURGE https://…` |
 
 Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health` works.
@@ -32,12 +34,13 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 | `-F, --form <field>` | Form field `name=value`, or `name=@file` to upload a file. Repeat for more |
 | `-e, --env <name>` | [Environment](./collections#environments) to use |
 | `-v, --verbose` | Show request and response headers and bodies |
-| `-o, --output <file>` | Append the exchange to a JSON log file (redacted unless `--no-redact`) |
+| `-o, --output <file>` | Append the exchange to a JSON log file, or a [HAR file](./collections#har) with a name ending in `.har` (redacted unless `--no-redact`) |
 | `--no-redact` | Show secrets instead of masking them |
 | `-t, --timeout <ms>` | Abort after this many milliseconds |
 | `--raw` | Print only the response body. On a terminal, control characters are shown as text; piped, the bytes are exact |
 | `--fail` | Exit with code `22` when the status is 400 or above |
 | `--max-body <bytes>` | Largest response body to read (default 10 MB). With `--raw`, a bigger body is an error |
+| `--cacert`, `--cert`, `--key`, `--cert-host` | [Certificates](#certificates) |
 | `--dir <path>` | Where `environment.json` lives, for <code v-pre>{{variables}}</code> (default `.api-debugger`) |
 | `-h, --help` | Help for the command |
 
@@ -46,6 +49,30 @@ Placeholders work in `-d @file` and `-d @-` bodies too. When environment variabl
 A request that sends environment variables or uploads files doesn't follow a redirect to another origin (including `http://` to `https://`): you get the 3xx response and a note, so use the final URL.
 
 When you send a body without a `Content-Type` header, it is set for you: `application/json` if the body parses as a JSON object or array, otherwise `text/plain;charset=UTF-8`.
+
+## Certificates
+
+For APIs with a certificate from your company, or that ask for one from you. The options work for single requests, for `run`, and for the TUI (`api-debugger --cacert company.pem`).
+
+```bash
+# Trust your company's certificate authority, on top of the usual ones
+api-debugger get https://intranet.example.com --cacert company.pem
+
+# Identify yourself with a client certificate
+api-debugger run users-api --cert me.pem --key me.key --cert-host api.example.com
+```
+
+| Option | Description |
+| --- | --- |
+| `--cacert <file>` | A certificate authority to trust, as PEM. Repeat for more |
+| `--cert <file>` | Your client certificate, as PEM, `.p12` or `.pfx` |
+| `--key <file>` | Its key as PEM, unless the `--cert` file holds it |
+| `--cert-host <host>` | The hosts that may get your certificate. `run` and the TUI need this. For a single request it's the host you typed |
+
+- If the key has a passphrase, set `API_DEBUGGER_KEY_PASSPHRASE`. An option would show it to other users in the process list.
+- No other host gets your certificate, also not after a redirect.
+- Certificates are always checked. There is no option to turn that off.
+- With these options, Node's proxy settings (`NODE_USE_ENV_PROXY`) aren't used.
 
 ## Examples
 

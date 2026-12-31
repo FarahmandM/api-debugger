@@ -73,6 +73,8 @@ export interface SavedRequest {
   checks?: string[];
   /** Response values to keep as variables for later requests, e.g. `{ "token": "json.access_token" }`. */
   save?: Record<string, string>;
+  /** Send it again until it passes, e.g. `10 every 2s`: at most 10 times, 2 seconds apart. */
+  retry?: string;
 }
 
 export interface Collection {

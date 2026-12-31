@@ -2,11 +2,12 @@ import React, { useContext, useEffect, useMemo } from 'react';
 import { Box, Text } from 'ink';
 import { useAppStore, resultKey, InspectorView, AppState, StoreContext } from '../../store/useAppStore.js';
 import { LogData } from '../../core/types.js';
-import { redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
+import { containsRedacted, redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
 import { formatBody } from '../../core/body.js';
 import { redactForm } from '../../core/form.js';
 import { describeAuth, withCollectionAuth } from '../../core/auth.js';
 import { describeCheck } from '../../core/checks.js';
+import { diffLogs, formatDiffEntry } from '../../core/diff.js';
 import { sanitizeForTerminal as clean } from '../../core/sanitize.js';
 import { methodColor, statusColor, truncate } from '../theme.js';
 import { findInLines, Match, MAX_MATCHES, wrapIndex } from '../search.js';
@@ -126,8 +127,26 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
       lines.push({ text: '' });
       section('Save as variables', Object.entries(saved.save).map(([name, source]) => `${name} = ${source}`));
     }
+    if (saved?.retry) {
+      lines.push({ text: '' });
+      section('Retry', [`${saved.retry}, until it passes`]);
+    }
   } else if (!log) {
     lines.push({ text: 'Not sent yet. Press F2 to send.', dim: true });
+  } else if (view === 'diff' && state.marked) {
+    const marked = state.redact ? redactValues(redactLog(state.marked), state.secretValues) : state.marked;
+    lines.push(
+      { text: clean(`Compared with ${marked.request.method} ${marked.request.url}`), bold: true, color: 'cyan' },
+      { text: `${marked.response.status} · ${new Date(marked.timestamp).toLocaleString()} · m removes the mark`, dim: true },
+      { text: '' }
+    );
+    const entries = diffLogs(marked, log, { headers: true });
+    if (!entries.length) lines.push({ text: 'No differences.', color: 'green' });
+    const colors = { added: 'green', removed: 'red', changed: 'yellow' };
+    for (const entry of entries) lines.push({ text: clean(formatDiffEntry(entry)), color: colors[entry.kind] });
+    if (containsRedacted(marked.response) || containsRedacted(log.response)) {
+      lines.push({ text: '' }, { text: "Masked values can't be compared.", dim: true });
+    }
   } else if (view === 'response') {
     if (log.error) {
       lines.push({ text: clean(`✖ ${log.error}`), color: 'red', bold: true });
@@ -165,6 +184,7 @@ const TABS: { id: InspectorView; label: string }[] = [
   { id: 'response', label: 'Response' },
   { id: 'headers', label: 'Headers' },
 ];
+const DIFF_TAB: (typeof TABS)[number] = { id: 'diff', label: 'Diff' };
 
 /** A line with its matches marked; shifted sideways when the current match would be cut off. */
 function highlighted(text: string, matches: Match[], current: Match | undefined, width: number): React.ReactNode {
@@ -198,7 +218,7 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
   // Formatting and masking a large body is slow: not on every scroll or status change.
   const { title, lines } = useMemo(
     () => inspectorLines(state, view),
-    [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results, state.checkResults]
+    [view, state.redact, state.secretValues, state.cursor, state.collections, state.history, state.expanded, state.results, state.checkResults, state.marked]
   );
 
   const store = useContext(StoreContext)!;
@@ -245,7 +265,7 @@ export const Inspector: React.FC<{ width: number; height: number }> = ({ width, 
             {truncate(clean(title.url) || '(no URL)', width - title.method.length - 1)}
           </Text>
           <Text wrap="truncate-end">
-            {TABS.map((tab) => (
+            {(state.marked ? [...TABS, DIFF_TAB] : TABS).map((tab) => (
               <Text key={tab.id} inverse={tab.id === view} color={tab.id === view ? 'cyan' : 'gray'}>
                 {` ${tab.label} `}
               </Text>

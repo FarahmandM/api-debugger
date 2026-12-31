@@ -34,7 +34,8 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | [Search](#search) the pane you're in |
 | <kbd>F1</kbd> <kbd>?</kbd> | Help |
 | <kbd>F2</kbd> <kbd>s</kbd> | Send the selected request, or re-send a history entry |
-| <kbd>F3</kbd> <kbd>v</kbd> | Cycle Inspector tabs: Request → Response → Headers |
+| <kbd>F3</kbd> <kbd>v</kbd> | Cycle Inspector tabs: Request → Response → Headers (→ Diff) |
+| <kbd>m</kbd> | Mark the response, to [compare others with it](#compare) |
 | <kbd>F4</kbd> <kbd>e</kbd> | Edit the request (on a history entry: save it to a collection) |
 | <kbd>F5</kbd> <kbd>c</kbd> | [Copy the request as a cURL command](#curl) |
 | <kbd>F6</kbd> <kbd>i</kbd> | [Import a cURL command](#curl) |
@@ -62,6 +63,14 @@ Some terminals, laptops and tmux setups capture F-keys. The digits work instead,
 A counter such as `1-24/80` appears next to the tabs when the content is longer than the pane. Focus the Inspector with **Tab** and scroll with the arrows or <kbd>PgUp</kbd>/<kbd>PgDn</kbd>.
 
 <kbd>Esc</kbd> cancels a request while it is being sent.
+
+## Compare responses {#compare}
+
+1. Select a request you've sent, or a history entry, and press <kbd>m</kbd> to mark its response.
+2. Send it again, or select another one.
+3. Press <kbd>F3</kbd> until the **Diff** tab shows. It lists what was added (`+`), removed (`-`) and changed (`~`) in the status, headers and body.
+
+<kbd>m</kbd> in the Diff tab removes the mark. Masked values can't be compared: press <kbd>F9</kbd> to include them for responses you've received since you started (history is always stored masked).
 
 ## Search
 
@@ -111,6 +120,7 @@ curl 'https://api.example.com/users' \
 | Form | [Form fields and file uploads](./collections#forms-and-file-uploads), one per line, instead of a body |
 | Checks | [What the response must be like](./testing#checks), one per line |
 | Save | [Response values to keep as variables](./testing#use-a-response-in-the-next-request), e.g. `token = json.access_token` |
+| Retry | [Send it again until it passes](./testing#wait-and-retry), e.g. `10 every 2s` |
 
 In the editor:
 

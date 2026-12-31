@@ -21,19 +21,21 @@ import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
 import { restrictPermissions } from '../core/files.js';
 import { buildFormData, formFiles, FormPart, parseFormLine, resolveForm } from '../core/form.js';
-import { CheckResult, checksStatus, parseCheck, parseSave, readSaved, runChecks } from '../core/checks.js';
+import { CheckResult, checksStatus, evaluate, parseCheck, parseSave } from '../core/checks.js';
 import { hasNoBody, tokenOriginOf, withoutContentType } from '../core/runner.js';
 import { buildFolders, Folder, isFolder, isInFolder, normalizeFolder } from '../core/folders.js';
 import { parseAuth, withCollectionAuth } from '../core/auth.js';
 import { TokenRequest, TokenStore } from '../core/oauth.js';
 import { CookieJar } from '../core/cookies.js';
+import { parseRetry, sleep } from '../core/retry.js';
+import { certificateHint } from '../core/tls.js';
 import { envPlaceholders, literalSecrets, onlyEnv } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
 import { matchesWords } from '../tui/search.js';
 
 export type FocusPane = 'left' | 'right';
-export type InspectorView = 'request' | 'response' | 'headers';
+export type InspectorView = 'request' | 'response' | 'headers' | 'diff';
 export type Mode = 'browse' | 'edit' | 'import' | 'search' | 'confirm' | 'help';
 
 export const HISTORY_ID = '__history__';
@@ -64,6 +66,7 @@ export interface EditorValues {
   form?: string;
   checks?: string;
   save?: string;
+  retry?: string;
 }
 
 export interface EditorState {
@@ -90,6 +93,8 @@ export interface AppState {
   checkResults: Record<string, CheckResult[]>;
   /** Last exchange per saved request, keyed by `collectionId/requestId`. */
   results: Record<string, LogData>;
+  /** The response that others are compared with in the Diff tab. */
+  marked: LogData | null;
   expanded: Record<string, boolean>;
   cursor: number;
   focus: FocusPane;
@@ -129,6 +134,8 @@ export interface AppState {
   toggleFocus: () => void;
   cycleView: () => void;
   setView: (view: InspectorView) => void;
+  /** Marks the shown response to compare others with it, or removes the mark. */
+  toggleMark: () => void;
   scrollBy: (delta: number) => void;
   toggleRedact: () => void;
   /** Switches to the next environment. */
@@ -283,6 +290,7 @@ function editorValuesFrom(
     form: (request?.form ?? []).join('\n'),
     checks: (request?.checks ?? []).join('\n'),
     save: Object.entries(request?.save ?? {}).map(([name, source]) => `${name} = ${source}`).join('\n'),
+    retry: request?.retry ?? '',
   };
 }
 
@@ -370,6 +378,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       environment: options.environment,
       checkResults: {},
       results: {},
+      marked: null,
       expanded: {},
       cursor: 0,
       focus: 'left',
@@ -470,10 +479,25 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
       setFocus: (pane) => set({ focus: pane }),
       toggleFocus: () => set((s) => ({ focus: s.focus === 'left' ? 'right' : 'left' })),
       cycleView: () =>
-        set((s) => ({
-          view: s.view === 'request' ? 'response' : s.view === 'response' ? 'headers' : 'request',
-          scroll: 0,
-        })),
+        set((s) => {
+          const views: InspectorView[] = ['request', 'response', 'headers', ...(s.marked ? ['diff' as const] : [])];
+          return { view: views[(views.indexOf(s.view) + 1) % views.length], scroll: 0 };
+        }),
+      toggleMark: () => {
+        const item = get().selected();
+        const log = item?.type === 'history' ? item.entry : item?.type === 'request' ? get().results[resultKey(item.collection.id, item.request.id)] : undefined;
+        const { marked } = get();
+        // The same exchange is another object in history than in the results.
+        if (marked && (!log || (log.timestamp === marked.timestamp && log.request.url === marked.request.url) || get().view === 'diff')) {
+          set((s) => ({ marked: null, view: s.view === 'diff' ? 'response' : s.view, scroll: 0 }));
+          get().setStatus('No response is marked any more', 'info');
+        } else if (!log) {
+          get().setStatus('Select a request that was sent, or a history entry, to mark its response', 'info');
+        } else {
+          set({ marked: log });
+          get().setStatus('Marked. Select another response, or send again, and open the Diff tab (F3)', 'info');
+        }
+      },
       setView: (view) => set({ view, scroll: 0 }),
       scrollBy: (delta) => set((s) => ({ scroll: Math.max(0, s.scroll + delta) })),
       toggleRedact: () => {
@@ -531,6 +555,13 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         const saved = item.type === 'request' ? withCollectionAuth(item.collection, item.request) : undefined;
         let authHeader: string | undefined;
         let tokenRequest: TokenRequest | undefined;
+        let plan: ReturnType<typeof parseRetry> | undefined;
+        try {
+          if (saved?.retry) plan = parseRetry(saved.retry);
+        } catch (err) {
+          fail(err);
+          return;
+        }
 
         if (item.type === 'request') {
           // Only what you're asked about below can be filled in.
@@ -649,51 +680,65 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           fail(err);
           return;
         }
-        if (tokenRequest) {
-          try {
+        const { signal } = inFlight;
+        const attempt = async () => {
+          if (tokenRequest) {
             const unset = missingVariables(Object.values(tokenRequest).join(' '));
             if (unset.length) throw new Error(`Not sent: no value for ${unset.map((n) => `{{${n}}}`).join(', ')}`);
-            const token = await tokens.get(tokenRequest, { fetch: options.fetch, timeout: options.timeout, signal: inFlight.signal });
+            const token = await tokens.get(tokenRequest, { fetch: options.fetch, timeout: options.timeout, signal });
             set((s) => ({ secretValues: [...new Set([...s.secretValues, token])] }));
             headers = { ...headers, Authorization: `Bearer ${token}` };
-          } catch (err) {
-            inFlight = undefined;
-            set({ sending: false });
-            fail(err);
-            return;
           }
+          const sent = await executeRequest(url, {
+            signal,
+            method,
+            headers,
+            body: formData ?? sendBody,
+            fetch: options.fetch,
+            timeout: options.timeout ?? 30000,
+            // Variables and files go only to the origin you approved, not wherever it redirects.
+            cookies: jar,
+            sensitiveHeaders: authHeader ? [authHeader] : [],
+            crossOriginRedirects: usesEnv || uploads.length ? 'stop' : 'follow',
+          });
+          // Revoked or expired early: the next request gets a new one.
+          if (tokenRequest && sent.data.response.status === 401) tokens.forget(tokenRequest);
+          if (jar) set((s) => ({ secretValues: [...new Set([...s.secretValues, ...jar.secrets()])] }));
+          return sent;
+        };
+
+        let data: LogData;
+        let error: Error | undefined;
+        let captured: ReturnType<typeof evaluate> | undefined;
+        let tries = 0;
+        try {
+          for (;;) {
+            ({ data, error } = await attempt());
+            tries++;
+            captured = saved ? evaluate(saved, data, get().vars, get().secretValues) : undefined;
+            // Before anything is shown or stored: a saved token must be masked there too.
+            const { secrets = [], ok } = captured ?? {};
+            if (secrets.length) set((s) => ({ secretValues: [...new Set([...s.secretValues, ...secrets])] }));
+            if (!plan || ok || tries >= plan.times || signal.aborted) break;
+            get().setStatus(`${error ? 'No response' : data.response.status}, not there yet. Try ${tries + 1} of ${plan.times} in ${plan.delay / 1000}s, Esc stops`, 'info');
+            await sleep(plan.delay, signal);
+            if (signal.aborted) break;
+          }
+        } catch (err) {
+          inFlight = undefined;
+          set({ sending: false });
+          fail(err);
+          return;
         }
-        const { data, error } = await executeRequest(url, {
-          signal: inFlight.signal,
-          method,
-          headers,
-          body: formData ?? sendBody,
-          fetch: options.fetch,
-          timeout: options.timeout ?? 30000,
-          // Variables and files go only to the origin you approved, not wherever it redirects.
-          cookies: jar,
-          sensitiveHeaders: authHeader ? [authHeader] : [],
-          crossOriginRedirects: usesEnv || uploads.length ? 'stop' : 'follow',
-        });
-        // Revoked or expired early: the next request gets a new one.
-        if (tokenRequest && data.response.status === 401) tokens.forget(tokenRequest);
-        if (jar) set((s) => ({ secretValues: [...new Set([...s.secretValues, ...jar.secrets()])] }));
-        // Before anything is shown or stored: a saved token must be masked there too.
-        const captured = !error && saved?.save ? readSaved(saved.save, data) : undefined;
-        if (captured) {
-          set((s) => ({
-            vars: { ...s.vars, ...captured.values },
-            secretValues: [...new Set([...s.secretValues, ...captured.secrets])],
-          }));
-        }
-        const checks = !error && saved?.checks ? runChecks(saved.checks, data, get().vars, get().secretValues) : [];
+        if (captured) set((s) => ({ vars: { ...s.vars, ...captured.values } }));
+        const checks = captured?.checks ?? [];
         if (key) {
           const resultId = key;
           set((s) => ({ checkResults: { ...s.checkResults, [resultId]: checks } }));
         }
         set((s) => ({
           results: key ? { ...s.results, [key]: data } : s.results,
-          view: 'response',
+          view: s.view === 'diff' ? 'diff' : 'response',
           scroll: 0,
         }));
         try {
@@ -714,7 +759,8 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           if (error) {
             // Masked on screen like everything else, unless secrets are shown (F9).
             const shown = get().redact ? redactValues(redactLog(data).error ?? error.message, get().secretValues) : error.message;
-            get().setStatus(shown, 'error');
+            const hint = certificateHint(error.message);
+            get().setStatus(hint ? `${shown}: ${hint}` : shown, 'error');
           } else if (stoppedAt) {
             get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends ${usesEnv ? 'environment variables' : 'files'}`, 'warning');
           } else if (historyError) {
@@ -725,6 +771,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             const failed = checks.filter((c) => !c.ok).length;
             const names = Object.keys(captured?.values ?? {});
             const extra = [
+              tries > 1 ? `${tries} tries` : '',
               checks.length ? (failed ? `${failed} of ${checks.length} checks failed` : `${checks.length} check${checks.length > 1 ? 's' : ''} passed`) : '',
               names.length ? `saved ${names.map((n) => `{{${n}}}`).join(', ')}` : '',
             ].filter(Boolean);
@@ -868,6 +915,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           if (auth) parseAuth(auth);
           form.forEach(parseFormLine);
           checks.forEach(parseCheck);
+          if (values.retry?.trim()) parseRetry(values.retry);
           save = Object.fromEntries(nonEmptyLines(values.save).map(parseSave));
           if (form.length && values.body.trim()) throw new Error('Use either Body or Form, not both');
         } catch (err) {
@@ -895,6 +943,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             ...(form.length ? { form } : {}),
             ...(checks.length ? { checks } : {}),
             ...(Object.keys(save).length ? { save } : {}),
+            ...(values.retry?.trim() ? { retry: values.retry.trim() } : {}),
           };
 
           const fresh = get().collections.find((c) => c.id === target!.id) ?? target;

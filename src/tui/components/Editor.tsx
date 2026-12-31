@@ -18,6 +18,7 @@ const FIELDS: { id: keyof EditorValues; label: string; multiline: boolean; hint?
   { id: 'form', label: 'Form', multiline: true, hint: 'name=value or name=@file, one per line, instead of a body' },
   { id: 'checks', label: 'Checks', multiline: true, hint: 'status == 200, json.id exists, duration < 500' },
   { id: 'save', label: 'Save', multiline: true, hint: 'token = json.access_token, then use {{token}}' },
+  { id: 'retry', label: 'Retry', multiline: false, hint: '10 every 2s, until its checks pass' },
 ];
 
 type Fields = Record<keyof EditorValues, TextState>;

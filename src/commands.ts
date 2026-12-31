@@ -3,8 +3,8 @@ import { executeRequest } from './core/fetcher.js';
 import { oneLine, sanitizeForTerminal } from './core/sanitize.js';
 import { parseHeaderLines } from './core/headers.js';
 import { formatLog } from './core/logger.js';
-import { exportToJson } from './core/history.js';
-import { redactLog, redactValues } from './core/redactor.js';
+import { exportToJson, readLogFile } from './core/history.js';
+import { containsRedacted, redactLog, redactUrl, redactValues } from './core/redactor.js';
 import { formatBody } from './core/body.js';
 import { envNames, interpolate, listEnvironments, loadEnvironment, missingVariables, Variables } from './core/environment.js';
 import { buildFormData, formFiles, resolveForm } from './core/form.js';
@@ -14,13 +14,18 @@ import { isOpenApi, readOpenApi } from './core/openapi.js';
 import { hasLiteralAuth } from './core/auth.js';
 import { inTreeOrder, isInFolder, normalizeFolder } from './core/folders.js';
 import { literalSecrets } from './core/secrets.js';
-import { writePrivateFile } from './core/files.js';
-import { Collection, SavedRequest } from './core/types.js';
+import { NotRun, toJUnit } from './core/junit.js';
+import { loadDataRows } from './core/data.js';
+import { isHar, readHar, toHar } from './core/har.js';
+import { diffLogs, formatDiffEntry, pairLogs } from './core/diff.js';
+import { certificateHint, loadTlsFetch, TlsFiles } from './core/tls.js';
+import { PRIVATE_FILE_MODE, writePrivateFile } from './core/files.js';
+import { Collection, LogData, SavedRequest } from './core/types.js';
 import { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.js';
 import path from 'node:path';
 import chalk from 'chalk';
 
-export interface RequestCommandOptions {
+export interface RequestCommandOptions extends TlsFiles {
   header?: string[];
   data?: string;
   verbose?: boolean;
@@ -156,17 +161,29 @@ export async function runRequestCommand(
     return 1;
   }
 
+  let tlsFetch: typeof fetch | undefined;
+  try {
+    // Here the host is the one you typed, unless it comes from a variable.
+    const certHost = opts.cert && !opts.certHost?.length && !hostFromVariable && url.startsWith('https:') ? [new URL(url).origin] : opts.certHost;
+    tlsFetch = await loadTlsFetch({ ...opts, certHost });
+  } catch (err) {
+    io.stderr(`error: ${oneLine((err as Error).message)}`);
+    return 1;
+  }
+
   const { data, error, rawBody, tooLarge } = await executeRequest(url, {
     method: upperMethod,
     headers,
     body: form ?? body,
     timeout,
-    fetch: io.fetch,
+    fetch: tlsFetch ?? io.fetch,
     maxBodyBytes,
     // As in the TUI: variables and files go to the host you named, not wherever it redirects.
     crossOriginRedirects: guarded ? 'stop' : 'follow',
   });
 
+  const hint = error && certificateHint(error.message);
+  if (hint) io.stderr(`note: ${hint}`);
   const location = data.response.headers.location;
   if (guarded && location && data.response.status >= 300 && data.response.status < 400 && data.response.status !== 304) {
     io.stderr(`note: not following the redirect to another origin, because this request sends ${sent.length ? 'environment variables' : 'files'}`);
@@ -205,7 +222,7 @@ export async function runRequestCommand(
   return 0;
 }
 
-export interface RunCommandOptions {
+export interface RunCommandOptions extends TlsFiles {
   env?: string;
   dir?: string;
   allowEnv?: string[];
@@ -215,6 +232,9 @@ export interface RunCommandOptions {
   output?: string;
   redact?: boolean;
   cookies?: boolean;
+  junit?: string;
+  data?: string;
+  retry?: string | number;
 }
 
 const fullName = (request: SavedRequest) => [...(request.folder?.split('/') ?? []), request.name].join(' / ');
@@ -268,26 +288,39 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
   try {
     const timeout = opts.timeout === undefined ? undefined : Number(opts.timeout);
     if (timeout !== undefined && (!Number.isFinite(timeout) || timeout < 0)) throw new Error(`invalid timeout "${opts.timeout}"`);
+    const retry = opts.retry === undefined ? undefined : Number(opts.retry);
+    if (retry !== undefined && (!Number.isSafeInteger(retry) || retry < 0 || retry > 100)) throw new Error(`invalid --retry "${opts.retry}". Use a number up to 100`);
     const vars = await loadEnvironment(dir, opts.env);
+    const data = opts.data === undefined ? undefined : await loadDataRows(opts.data);
+    const unusable = Object.keys(data?.[0] ?? {}).filter((name) => !/^[\w.-]+$/.test(name));
+    if (unusable.length) io.stderr(oneLine(`note: these columns can't be used as {{variables}}, because of the characters in their names: ${unusable.join(', ')}`));
+    const tlsFetch = await loadTlsFetch(opts);
     const store = new CollectionStore(dir);
     const items = findRequests(await store.list(), target);
     if (!items.length) throw new Error(`"${target}" has no requests`);
 
     const start = performance.now();
     io.stdout(chalk.bold(oneLine(items[0].collection.name)) + (opts.env ? chalk.dim(` (${opts.env})`) : ''));
+    const hints = new Set<string>();
     const results = await runRequests(items, {
       vars,
+      data,
+      retry,
+      keepLogs: false,
       allowEnv: opts.allowEnv?.flatMap((names) => names.split(',')),
       allowUpload: opts.allowUpload,
       bail: opts.bail,
       cookies: opts.cookies === false ? false : undefined,
       timeout,
-      fetch: io.fetch,
+      fetch: tlsFetch ?? io.fetch,
       onResult: async (result) => {
+        if (result.row && (result.request.id === items[0].request.id && result.collection.id === items[0].collection.id)) io.stdout(chalk.dim(`Row ${result.row} of ${data!.length}`));
         const { request, log, ok } = result;
-        const details = log && !log.error ? chalk.dim(`  ${log.response.status}  ${log.duration}ms`) : '';
+        const details = log && !log.error ? chalk.dim(`  ${log.response.status}  ${log.duration}ms${result.attempts > 1 ? `  ${result.attempts} tries` : ''}`) : '';
         io.stdout(`  ${ok ? chalk.green('✓') : chalk.red('✗')} ${oneLine(request.method)} ${oneLine(fullName(request))}${details}`);
         if (result.error) io.stdout(chalk.red(`      ${oneLine(result.error)}`));
+        const hint = result.error && certificateHint(result.error);
+        if (hint) hints.add(hint);
         for (const check of result.checks) {
           if (!check.ok) io.stdout(chalk.red(`      ${oneLine(`${check.check}: ${check.message ?? 'failed'}`)}`));
         }
@@ -295,7 +328,14 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
       },
     });
     const failed = results.filter((r) => !r.ok).length;
-    const skipped = items.length - results.length;
+    for (const hint of hints) io.stderr(`note: ${hint}`);
+    const notRun: NotRun[] = (data ?? [undefined]).flatMap((row, i) => items.map((item) => ({ ...item, ...(row ? { row: i + 1 } : {}) }))).slice(results.length);
+    const skipped = notRun.length;
+    if (opts.junit) {
+      // Readable by others, unlike logs: the CI system often runs as another user.
+      await fs.mkdir(path.dirname(opts.junit), { recursive: true });
+      await fs.writeFile(opts.junit, toJUnit(results, notRun));
+    }
     const summary = [`${results.length - failed} passed`, failed && `${failed} failed`, skipped && `${skipped} not run`].filter(Boolean).join(', ');
     io.stdout((failed ? chalk.red : chalk.green)(`${summary} (${Math.round(performance.now() - start)}ms)`));
     return failed ? 1 : 0;
@@ -305,7 +345,60 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
   }
 }
 
-/** Reads an OpenAPI description (JSON or YAML) or a Postman export. */
+/**
+ * Implements `api-debugger diff <before> <after>` for log files. Like `diff`,
+ * returns 0 when nothing differs, 1 when something does, and 2 on errors.
+ */
+export async function runDiffCommand(beforeFile: string, afterFile: string, opts: { headers?: boolean; ignore?: string[]; redact?: boolean }, io: CommandIO = defaultIO): Promise<number> {
+  try {
+    const mask = (logs: LogData[]) => (opts.redact === false ? logs : logs.map((log) => redactLog(log)));
+    const [before, after] = (await Promise.all([readLogFile(beforeFile), readLogFile(afterFile)])).map(mask);
+    let different = 0;
+    let masked = false;
+    const pairs = pairLogs(before, after);
+    for (const pair of pairs) {
+      const { request } = (pair.after ?? pair.before)!;
+      const title = `${request.method} ${opts.redact === false ? request.url : redactUrl(request.url)}`;
+      if (!pair.before || !pair.after) {
+        different++;
+        io.stdout(`${chalk.yellow('≠')} ${oneLine(title)}  ${chalk.dim(`only in ${oneLine(pair.before ? beforeFile : afterFile)}`)}`);
+        continue;
+      }
+      const entries = diffLogs(pair.before, pair.after, { headers: opts.headers, ignore: opts.ignore });
+      masked ||= [pair.before, pair.after].some((log) => containsRedacted(opts.headers ? log.response : log.response.body));
+      if (entries.length) different++;
+      io.stdout(`${entries.length ? chalk.yellow('≠') : chalk.green('=')} ${oneLine(title)}`);
+      for (const entry of entries) io.stdout(`    ${(entry.kind === 'added' ? chalk.green : entry.kind === 'removed' ? chalk.red : chalk.yellow)(oneLine(formatDiffEntry(entry)))}`);
+    }
+    io.stdout(different ? `${different} of ${pairs.length} different` : `${pairs.length} compared, no differences`);
+    if (masked) io.stderr("note: masked values can't be compared, so a difference between them isn't shown");
+    return different ? 1 : 0;
+  } catch (err) {
+    io.stderr(`error: ${oneLine((err as Error).message)}`);
+    return 2;
+  }
+}
+
+/** Implements `api-debugger export <file.har>`: the TUI's history, or a log file, as a HAR. */
+export async function runExportCommand(file: string, opts: { from?: string; dir?: string; redact?: boolean }, io: CommandIO = defaultIO): Promise<number> {
+  try {
+    if (!/\.har$/i.test(file)) throw new Error('the file name must end with .har');
+    const from = opts.from ?? path.join(opts.dir ?? DEFAULT_DATA_DIR, 'history.json');
+    const logs = await readLogFile(from);
+    const text = JSON.stringify(toHar(opts.redact === false ? logs : logs.map((log) => redactLog(log))), null, 2);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, text + '\n', { flag: 'wx', mode: PRIVATE_FILE_MODE }).catch((err: NodeJS.ErrnoException) => {
+      throw err.code === 'EEXIST' ? new Error(`${file} already exists`) : err;
+    });
+    io.stdout(`Exported ${logs.length} request(s) to ${oneLine(file)}`);
+    return 0;
+  } catch (err) {
+    io.stderr(`error: ${oneLine((err as Error).message)}`);
+    return 1;
+  }
+}
+
+/** Reads an OpenAPI description (JSON or YAML), a Postman export or a HAR file. */
 async function parseImport(content: string, dir: string): Promise<PostmanImport> {
   let root: unknown;
   try {
@@ -321,6 +414,7 @@ async function parseImport(content: string, dir: string): Promise<PostmanImport>
       throw new Error(`This file is not valid YAML: ${(err as Error).message.split('\n')[0]}`);
     }
   }
+  if (isHar(root)) return { kind: 'collection', ...readHar(root) };
   if (!isOpenApi(root)) return parsePostman(JSON.stringify(root));
 
   // Another API may already use {{base}}: then this one gets its own.
@@ -332,7 +426,7 @@ async function parseImport(content: string, dir: string): Promise<PostmanImport>
   return { kind: 'collection', ...result };
 }
 
-/** Implements `api-debugger import <file>` for OpenAPI descriptions, and Postman collections and environments. */
+/** Implements `api-debugger import <file>` for OpenAPI descriptions, HAR files, and Postman collections and environments. */
 export async function runImportCommand(file: string, opts: { dir?: string }, io: CommandIO = defaultIO): Promise<number> {
   const clean = sanitizeForTerminal;
   const dir = opts.dir ?? DEFAULT_DATA_DIR;

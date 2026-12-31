@@ -31,7 +31,7 @@ const DIGIT_KEYS: Record<string, string> = {
   '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '5': 'f5', '6': 'f6', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
 };
 const LETTER_KEYS: Record<string, string> = {
-  '?': 'f1', E: 'environment', K: 'cookies', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+  '?': 'f1', E: 'environment', K: 'cookies', m: 'mark', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
 };
 
 const Screen: React.FC = () => {
@@ -114,6 +114,8 @@ const Screen: React.FC = () => {
         return actions.toggleRedact();
       case 'cookies':
         return actions.clearCookies();
+      case 'mark':
+        return actions.toggleMark();
       case 'environment':
         return void actions.cycleEnvironment();
       case 'f10':

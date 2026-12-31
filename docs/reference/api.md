@@ -69,6 +69,20 @@ const token = await tokens.get({ url: 'https://auth.example.com/token', clientId
 
 Gets OAuth 2 tokens with the client credentials grant and keeps them in memory until shortly before they expire. Throws when it can't get one. `forget(request)` drops one token, `clear()` all of them.
 
+### createTlsFetch
+
+A `fetch` for the `fetch` option of `executeRequest` and `runRequests` that trusts more certificate authorities, or sends a client certificate to the hosts you name.
+
+```ts
+const tlsFetch = await createTlsFetch({
+  ca: [await readFile('company.pem', 'utf8')],
+  cert: await readFile('me.pem', 'utf8'),   // or pfx: a Buffer
+  key: await readFile('me.key', 'utf8'),
+  hosts: ['api.example.com'],
+});
+await executeRequest('https://api.example.com/me', { fetch: tlsFetch });
+```
+
 ## Redaction
 
 | Function | Description |
@@ -142,7 +156,12 @@ await store.remove('users-api');
 | `listEnvironments(dir)` | Names of the environments in `dir/environments` |
 | `parsePostman(text)` | A Postman export → `{ kind, name, auth, requests, variables, notes }`. Runs no scripts |
 | `readOpenApi(root, base?)` | A parsed OpenAPI 3 or Swagger 2 description → `{ name, auth, requests, variables, notes }`. `base` names the variable for the server's address. `isOpenApi(root)` tells whether it is one |
-| `runRequests(items, options?)` | Send `{ collection, request }` items in order and run their checks. Options: `vars`, `allowEnv`, `allowUpload`, `cookies`, `bail`, `timeout`, `fetch`, `onResult`. `allowEnv` is a list of `'NAME@https://host'`, or `'NAME'` for any host. Throws `RunBlockedError` before sending anything that isn't allowed. The `log` in its results is not redacted |
+| `runRequests(items, options?)` | Send `{ collection, request }` items in order and run their checks. Options: `vars`, `data` (rows of variables), `retry`, `retryDelay`, `allowEnv`, `allowUpload`, `cookies`, `bail`, `timeout`, `fetch`, `keepLogs`, `onResult`. `allowEnv` is a list of `'NAME@https://host'`, or `'NAME'` for any host. Throws `RunBlockedError` before sending anything that isn't allowed. The `log` in its results is not redacted |
+| `parseDataRows(text)` | CSV or a JSON list → rows for `data` |
+| `toJUnit(results, notRun?)` | The results of `runRequests` as a JUnit XML report |
+| `toHar(logs)` | `LogData[]` → a HAR object. Mask them first with `redactLog` |
+| `readHar(har)` | A parsed HAR file → `{ name, requests, variables, notes }`, with secrets replaced by variables. `isHar(root)` tells whether it is one |
+| `diffLogs(before, after, { headers?, ignore? })` | What differs between two responses → `{ kind, path, before, after }[]`, at most 1000. `formatDiffEntry(entry)` makes a line of it |
 | `runChecks(checks, log, vars?, secrets?)` | Run [checks](/guide/testing#checks) against a `LogData` → `{ check, ok, message }[]`. `secrets` are values to mask in the messages |
 | `resolveForm(lines, vars, env?)` | Parse form lines and fill in their placeholders → `FormPart[]` |
 | `buildFormData(parts)` | `FormPart[]` → a `FormData` to use as `body` |

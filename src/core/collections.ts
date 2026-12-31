@@ -46,6 +46,7 @@ function sanitizeRequest(raw: Partial<SavedRequest>): SavedRequest {
     ...(isObject(raw.save) && Object.keys(raw.save).length
       ? { save: Object.fromEntries(Object.entries(raw.save).map(([k, v]) => [k, String(v)])) }
       : {}),
+    ...(typeof raw.retry === 'string' && raw.retry.trim() ? { retry: raw.retry.trim() } : {}),
   };
 }
 

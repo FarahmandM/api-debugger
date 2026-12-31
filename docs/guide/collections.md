@@ -214,6 +214,27 @@ api-debugger import Staging.postman_environment.json
 - Scripts are never run or imported. The common test `pm.response.to.have.status(200)` becomes a [check](./testing#checks).
 - Anything left out is listed, and so are requests that hold secrets as plain text.
 
+## HAR files {#har}
+
+HAR is the format browsers save network traffic in. To turn what a web page sends into requests, open the developer tools, choose **Save all as HAR** in the Network tab, then:
+
+```bash
+api-debugger import recording.har
+```
+
+- Only API requests are imported, without scripts, images and other files. With several hosts, each gets a folder.
+- Cookies are left out. Tokens, passwords and other values that look secret by name become variables, such as <code v-pre>{{token}}</code>, and the import lists the ones that need a value. Secrets under other names can't be recognized, so look through the requests before you commit them.
+
+The other way round, browsers and other API clients can open what you sent:
+
+```bash
+api-debugger export history.har                 # the TUI's history
+api-debugger export run.har --from log.json     # a log file written by -o
+api-debugger run users-api -o run.har           # directly
+```
+
+Secrets are masked. A recording from a browser is **not** masked, so don't share it as it is.
+
 ## What to commit
 
 | File | Commit? |
