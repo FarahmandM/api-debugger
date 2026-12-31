@@ -10,13 +10,14 @@ export const PRIVATE_DIR_MODE = 0o700;
  * Writes a file atomically (temp file + rename) and readable by its owner
  * only. Missing directories are created owner-only too; existing ones are
  * left as they are. The temp file gets a random name and is created
- * exclusively, so a planted file or symlink is never followed.
+ * exclusively, so a planted file or symlink is never followed. `mode` is for
+ * files that others may read.
  */
-export async function writePrivateFile(filepath: string, content: string): Promise<void> {
+export async function writePrivateFile(filepath: string, content: string, mode = PRIVATE_FILE_MODE): Promise<void> {
   await fs.mkdir(path.dirname(filepath), { recursive: true, mode: PRIVATE_DIR_MODE });
   const tmp = `${filepath}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    await fs.writeFile(tmp, content, { mode: PRIVATE_FILE_MODE, flag: 'wx' });
+    await fs.writeFile(tmp, content, { mode, flag: 'wx' });
     await fs.rename(tmp, filepath);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => undefined);

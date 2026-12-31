@@ -12,6 +12,8 @@ interface Cookie {
   httpOnly: boolean;
   /** Milliseconds since 1970; undefined lasts as long as the jar. */
   expires?: number;
+  /** Environment variables behind the request that got it (see `CookieJar.watch`). */
+  from?: string[];
 }
 
 const MAX_COOKIES = 1000;
@@ -39,6 +41,15 @@ const pathMatches = (path: string, cookiePath: string) =>
  */
 export class CookieJar {
   private cookies = new Map<string, Cookie>();
+  /**
+   * Used by `runRequests`. A session cookie that a server returned for a
+   * secret is worth as much as the secret, so cookies remember which
+   * environment variables were behind them. `names` holds those of the
+   * request being sent, and gets the ones of each cookie that goes with it.
+   * `check` throws when a cookie may not go to a URL.
+   * @internal
+   */
+  watch?: { names: Set<string>; check: (names: readonly string[], url: string) => void };
 
   get size(): number {
     return this.cookies.size;
@@ -65,6 +76,7 @@ export class CookieJar {
         path: pathname.lastIndexOf('/') > 0 ? pathname.slice(0, pathname.lastIndexOf('/')) : '/',
         secure: false,
         httpOnly: false,
+        ...(this.watch?.names.size ? { from: [...this.watch.names] } : {}),
       };
       let valid = true;
       let maxAge = false;
@@ -109,7 +121,7 @@ export class CookieJar {
   for(url: string): { name: string; value: string }[] {
     const { hostname, pathname, protocol } = new URL(url);
     const now = Date.now();
-    return [...this.cookies.values()]
+    const found = [...this.cookies.values()]
       .filter(
         (c) =>
           (c.hostOnly ? hostname === c.domain : domainMatches(hostname, c.domain)) &&
@@ -117,8 +129,14 @@ export class CookieJar {
           (!c.secure || protocol === 'https:' || isLocal(hostname)) &&
           (c.expires === undefined || c.expires > now)
       )
-      .sort((a, b) => b.path.length - a.path.length)
-      .map(({ name, value }) => ({ name, value }));
+      .sort((a, b) => b.path.length - a.path.length);
+    if (this.watch) {
+      for (const { from = [] } of found) {
+        this.watch.check(from, url);
+        for (const name of from) this.watch.names.add(name);
+      }
+    }
+    return found.map(({ name, value }) => ({ name, value }));
   }
 
   /**

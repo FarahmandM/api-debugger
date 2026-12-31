@@ -88,6 +88,7 @@ export function formatBody(body: unknown): string {
   try {
     return JSON.stringify(body, null, 2);
   } catch {
-    return String(body);
+    // Nested too deeply, where String() fails too, or circular.
+    return '[UNSERIALIZABLE BODY]';
   }
 }

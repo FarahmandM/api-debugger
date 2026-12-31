@@ -114,6 +114,9 @@ const usedEnv = (request: SavedRequest) => envPlaceholders(request).filter((name
 const uploads = (request: SavedRequest, vars: Variables, env: NodeJS.ProcessEnv) =>
   request.form && !hasNoBody(request.method) ? formFiles(resolveForm(request.form, vars, env)) : [];
 
+/** People paste suggestions into a shell, and a host can hold characters like `$( )`. */
+const isPasteable = (origin: string) => /^https?:\/\/[\w.:[\]-]+$/.test(origin);
+
 /** The origins each variable may be sent to, or `'any'`. */
 export type AllowedEnv = Map<string, Set<string> | 'any'>;
 
@@ -175,7 +178,7 @@ async function blocked(items: RunItem[], carried: ReturnType<typeof carriedEnv>,
   const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
 
   // A row of data can change where a request goes, so each one is judged.
-  for (const [i, vars] of items.flatMap((_, i) => rows.map((vars) => [i, vars] as const))) {
+  for (const { i, vars } of eachRow(items, rows)) {
     const { request } = items[i];
     const { direct, derived } = carried[i];
     const env = onlyEnv(direct);
@@ -212,8 +215,7 @@ async function blocked(items: RunItem[], carried: ReturnType<typeof carriedEnv>,
     problems.add(`environment variable ${name}${saved.has(name) ? ', or a value saved from its response,' : ''} would be sent to ${[...origins].join(' and ')}`);
   }
   if (envTo.size) {
-    // People paste this into a shell, and a host can hold characters like $( ).
-    const hint = [...envTo].flatMap(([name, origins]) => ([...origins].every((o) => /^https?:\/\/[\w.:[\]-]+$/.test(o)) ? [...origins].map((o) => `${name}@${o}`) : [name]));
+    const hint = [...envTo].flatMap(([name, origins]) => ([...origins].every(isPasteable) ? [...origins].map((o) => `${name}@${o}`) : [name]));
     problems.add(`if you trust ${hint.length > 1 ? 'these hosts' : 'this host'}, allow it with --allow-env ${hint.join(',')}`);
   }
   for (const [file, origins] of files) problems.add(`${file} would be uploaded to ${[...origins].join(' and ')}`);
@@ -221,6 +223,10 @@ async function blocked(items: RunItem[], carried: ReturnType<typeof carriedEnv>,
   const list = [...problems].map(oneLine);
   // With many rows of data there can be thousands. The end says what to allow.
   return list.length > 30 ? [...list.slice(0, 20), `... and ${list.length - 25} more`, ...list.slice(-5)] : list;
+}
+
+function* eachRow(items: RunItem[], rows: Variables[]) {
+  for (const i of items.keys()) for (const vars of rows) yield { i, vars };
 }
 
 /** Thrown by runRequests before anything is sent. */
@@ -250,21 +256,49 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
   for (const [index, fileVars] of rows.entries()) {
     const cookies = options.cookies === false ? undefined : (options.cookies ?? new CookieJar());
     let vars = { ...fileVars };
+    // The environment variables behind each saved value. `blocked` finds most
+    // problems before anything is sent, but not values got with a cookie.
+    const behind = new Map<string, Set<string>>();
+    /** Why something made from these variables may not go to an origin. */
+    const refusal = (names: Iterable<string>, origin: string | undefined): string | undefined => {
+      if (!origin) return undefined; // reported when it's sent
+      const name = [...names].find((n) => allowed.get(n) !== 'any' && !(allowed.get(n) as Set<string> | undefined)?.has(origin));
+      return name && `not sent: it uses ${name}, or a value or cookie from its response, which may not go to ${origin}${isPasteable(origin) ? `. If you trust this host, add --allow-env ${name}@${origin}` : ''}`;
+    };
     // A column called "password" holds passwords.
     const secrets = new Set(Object.entries(options.data?.[index] ?? {}).flatMap(([name, value]) => (value && isSensitiveField(name) ? [value] : [])));
 
     for (const [i, item] of items.entries()) {
       const { request } = item;
       const { direct: envUsed, derived } = carried[i];
+      const carries = new Set([...envUsed, ...derived, ...placeholders(request).flatMap((name) => [...(behind.get(name) ?? [])])]);
       // A saved value is held to the hosts of the variable behind it.
-      const limited = derived.some((name) => allowed.get(name) !== 'any');
+      const limited = [...carries].some((name) => !envUsed.includes(name) && allowed.get(name) !== 'any');
+      let refused: string | undefined;
       for (const name of envUsed) if (process.env[name]) secrets.add(process.env[name]);
       const result: RunResult = { ...item, ok: false, checks: [], secretValues: [], duration: 0, attempts: 0, ...(options.data ? { row: index + 1 } : {}) };
       const start = performance.now();
       try {
         const plan = request.retry ? parseRetry(request.retry) : undefined;
+        const env = onlyEnv(envUsed);
+        // A host that a response chose is refused by `send`, without suggesting to allow it.
+        const fixed = (find: (values: Variables) => string | undefined) => (find(vars) === find(fileVars) ? find(vars) : undefined);
+        refused = refusal(carries, fixed((v) => tokenOriginOf(request, v, env))) ?? refusal(carries, fixed((v) => originOf(interpolate(request.url, v, env))));
+        if (refused) throw new Error(refused);
+        if (cookies) {
+          cookies.watch = {
+            names: carries,
+            check: (names, url) => {
+              const reason = refusal(names, originOf(url));
+              if (!reason) return;
+              refused = reason;
+              throw new Error(reason);
+            },
+          };
+        }
         for (;;) {
           const log = await send(request, vars, fileVars, onlyEnv(envUsed), limited, { ...options, cookies }, tokens, (values) => values.forEach((v) => secrets.add(v)));
+          if (refused) throw new Error(refused);
           result.attempts++;
           for (const value of cookies?.secrets() ?? []) secrets.add(value);
           const outcome = evaluate(request, log, vars, [...secrets]);
@@ -278,6 +312,7 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
           result.log = log;
           if (log.error) throw new Error(redactLog(log).error);
           vars = { ...vars, ...outcome.values };
+          for (const name of Object.keys(outcome.values)) behind.set(name, new Set(carries));
           result.checks = outcome.checks;
           if (outcome.missing.length) result.error = `not in the response, so not saved: ${outcome.missing.join(', ')}`;
           else if (log.response.status >= 400 && !checksStatus(request.checks ?? [])) result.error = `status ${log.response.status}`;
@@ -286,6 +321,8 @@ export async function runRequests(list: RunItem[], options: RunOptions = {}): Pr
         }
       } catch (err) {
         result.error = (err as Error).message;
+      } finally {
+        if (cookies) cookies.watch = undefined;
       }
       result.duration = Math.round(performance.now() - start);
       result.secretValues = [...secrets];

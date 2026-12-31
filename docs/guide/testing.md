@@ -155,7 +155,7 @@ If someone changes the collection to send the variable anywhere else, the run st
 
 - A host without `https://` means https. For http, write it out: `API_TOKEN@http://localhost:3000`. Another port is another host.
 - For several hosts or variables, use commas or repeat the option: `--allow-env API_TOKEN@api.example.com,API_TOKEN@files.example.com`.
-- The limit includes [values saved](#use-a-response-in-the-next-request) from the responses to those requests, such as a session token from a login. If the login and the API are on different hosts, allow both. The same goes for [OAuth 2](./collections#oauth-2).
+- The limit includes [values saved](#use-a-response-in-the-next-request) from the responses to those requests, such as a session token from a login, and the cookies they set. If the login and the API are on different hosts, allow both. The same goes for [OAuth 2](./collections#oauth-2).
 - `--allow-env API_TOKEN`, without a host, allows every host in the collection. Only use it for collections that nobody else can change.
 
 ## Options

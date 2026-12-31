@@ -290,6 +290,15 @@ function redactError(error: string, url: string, extra: ExtraNames): string {
   return redactSecretsInText(redactNamesInText(out, 0, extra));
 }
 
+/** Undefined when it's nested too deeply to tell what is in it. */
+function asText(value: unknown): string | undefined {
+  try {
+    return typeof value === 'string' ? value : JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * True when a value contains any placeholder API Debugger puts in place of
  * real data: `[REDACTED]`, `[TOO DEEP]`, `[Circular]`, or a whole body
@@ -299,7 +308,8 @@ function redactError(error: string, url: string, extra: ExtraNames): string {
 export function containsPlaceholder(value: unknown): boolean {
   if (value === undefined || value === null) return false;
   if (typeof value === 'string' && /^\[(?:BODY TOO LARGE - [^\]]*|BINARY - \d+ bytes|UNSERIALIZABLE BODY|stream)\]$/.test(value)) return true;
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  const text = asText(value);
+  if (text === undefined) return true;
   return containsRedacted(text) || text.includes(TOO_DEEP) || text.includes('[Circular]');
 }
 
@@ -327,6 +337,7 @@ export function redactValues<T>(value: T, secrets: readonly string[]): T {
 /** True when a value still contains a redaction placeholder (so it cannot be replayed). */
 export function containsRedacted(value: unknown): boolean {
   if (value === undefined || value === null) return false;
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  const text = asText(value);
+  if (text === undefined) return true;
   return text.includes(REDACTED) || text.includes(encodeURIComponent(REDACTED));
 }

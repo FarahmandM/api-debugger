@@ -334,7 +334,7 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
     if (opts.junit) {
       // Readable by others, unlike logs: the CI system often runs as another user.
       await fs.mkdir(path.dirname(opts.junit), { recursive: true });
-      await fs.writeFile(opts.junit, toJUnit(results, notRun));
+      await writePrivateFile(opts.junit, toJUnit(results, notRun), 0o644);
     }
     const summary = [`${results.length - failed} passed`, failed && `${failed} failed`, skipped && `${skipped} not run`].filter(Boolean).join(', ');
     io.stdout((failed ? chalk.red : chalk.green)(`${summary} (${Math.round(performance.now() - start)}ms)`));

@@ -44,14 +44,16 @@ type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v) && !isRawJson(v);
 const has = (v: object, key: string) => Object.hasOwn(v, key);
 
+const short = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 function show(value: unknown): string {
   let text: string;
   try {
     text = JSON.stringify(value) ?? 'nothing';
   } catch {
-    text = String(value);
+    text = '[TOO DEEP]';
   }
-  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
+  return short(text, 200);
 }
 
 const equalText = (a: unknown, b: unknown) => {
@@ -86,8 +88,9 @@ class Differ {
   }
 
   private where(): string {
-    if (this.path[0] !== 'json') return this.path.join('.');
-    return this.path.reduce<string>((text, key, i) => (i === 0 ? 'json' : typeof key === 'number' ? `${text}[${key}]` : /^[^.[\]\s"]+$/.test(key) ? `${text}.${key}` : `${text}[${JSON.stringify(key)}]`), '');
+    if (this.path[0] !== 'json') return this.path.map((key) => short(String(key), 100)).join('.');
+    // Cut, because a server chooses the names: a huge one would be repeated for every difference.
+    return this.path.map((key) => (typeof key === 'string' ? short(key, 100) : key)).reduce<string>((text, key, i) => (i === 0 ? 'json' : typeof key === 'number' ? `${text}[${key}]` : /^[^.[\]\s"]+$/.test(key) ? `${text}.${key}` : `${text}[${JSON.stringify(key)}]`), '');
   }
 
   private add(before: unknown, after: unknown, kind: DiffEntry['kind']) {
