@@ -8,7 +8,7 @@ export const PRIVATE_DIR_MODE = 0o700;
 
 const isDenied = (err: unknown) => ['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code ?? '');
 
-const noPermission = (folder: string) => `No permission to save in ${path.resolve(folder)}. Start in a folder of your own, or use --dir`;
+const noPermission = (folder: string) => `No permission to save in ${path.resolve(folder)}. Use --dir to choose another folder`;
 
 /** Why nothing can be saved in a folder, which may not exist yet. Undefined when it can. */
 export async function whyNotWritable(folder: string): Promise<string | undefined> {

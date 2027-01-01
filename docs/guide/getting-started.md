@@ -57,7 +57,7 @@ On first run the tree is empty. Press **F7** (or `n`) to create a request:
 2. **Tab** to *URL* and type `https://jsonplaceholder.typicode.com/posts/1`.
 3. Press **F2** to save, then **F2** again to send it.
 
-The response appears on the right. Press **F3** to switch between the *Request*, *Response* and *Headers* tabs, and **q** to quit. Your request is now saved in `.api-debugger/collections/default.json`.
+The response appears on the right. Press **F3** to switch between the *Request*, *Response* and *Headers* tabs, and **q** to quit. Your request is now saved in `~/.api-debugger/collections/default.json`.
 
 ::: tip Try the example collection
 The repository has a ready-made collection with variables:

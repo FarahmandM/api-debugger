@@ -21,7 +21,7 @@ import { diffLogs, formatDiffEntry, pairLogs } from './core/diff.js';
 import { certificateHint, loadTlsFetch, TlsFiles } from './core/tls.js';
 import { PRIVATE_FILE_MODE, writePrivateFile } from './core/files.js';
 import { Collection, LogData, SavedRequest } from './core/types.js';
-import { CollectionStore, DEFAULT_DATA_DIR, slugify } from './core/collections.js';
+import { CollectionStore, findDataDir, shortPath, slugify } from './core/collections.js';
 import path from 'node:path';
 import chalk from 'chalk';
 
@@ -94,7 +94,7 @@ export async function runRequestCommand(
   const redact = opts.redact !== false;
   let vars: Variables;
   try {
-    vars = await loadEnvironment(opts.dir ?? DEFAULT_DATA_DIR, opts.env);
+    vars = await loadEnvironment(opts.dir ?? findDataDir(), opts.env);
   } catch (err) {
     io.stderr(`error: ${safeLines((err as Error).message)}`);
     return 1;
@@ -240,7 +240,7 @@ export interface RunCommandOptions extends TlsFiles {
 const fullName = (request: SavedRequest) => [...(request.folder?.split('/') ?? []), request.name].join(' / ');
 
 /** Finds what `run <target>` means: a collection, `collection/folder` or `collection/request`, by id or name. */
-function findRequests(collections: Collection[], target: string): RunItem[] {
+function findRequests(collections: Collection[], target: string, dir: string): RunItem[] {
   const same = (item: { id: string; name: string }, text: string) =>
     item.id === text || item.name.toLowerCase() === text.toLowerCase();
   const whole = collections.filter((c) => same(c, target));
@@ -272,7 +272,7 @@ function findRequests(collections: Collection[], target: string): RunItem[] {
   }
   if (!found.length) {
     const names = collections.map((c) => c.id).join(', ');
-    throw new Error(`no collection, folder or request "${target}". ${names ? `Collections: ${names}` : 'There are no collections yet'}`);
+    throw new Error(`no collection, folder or request "${target}". ${names ? `Collections in ${shortPath(dir)}: ${names}` : `There are no collections in ${shortPath(dir)}`}`);
   }
   return found;
 }
@@ -283,7 +283,7 @@ function findRequests(collections: Collection[], target: string): RunItem[] {
  */
 export async function runCollectionCommand(target: string, opts: RunCommandOptions, io: CommandIO = defaultIO): Promise<number> {
   const redact = opts.redact !== false;
-  const dir = opts.dir ?? DEFAULT_DATA_DIR;
+  const dir = opts.dir ?? findDataDir();
   try {
     const timeout = opts.timeout === undefined ? undefined : Number(opts.timeout);
     if (timeout !== undefined && (!Number.isFinite(timeout) || timeout < 0)) throw new Error(`invalid timeout "${opts.timeout}"`);
@@ -295,7 +295,7 @@ export async function runCollectionCommand(target: string, opts: RunCommandOptio
     if (unusable.length) io.stderr(oneLine(`note: these columns can't be used as {{variables}}, because of the characters in their names: ${unusable.join(', ')}`));
     const tlsFetch = await loadTlsFetch(opts);
     const store = new CollectionStore(dir);
-    const items = findRequests(await store.list(), target);
+    const items = findRequests(await store.list(), target, dir);
     if (!items.length) throw new Error(`"${target}" has no requests`);
 
     const start = performance.now();
@@ -382,7 +382,7 @@ export async function runDiffCommand(beforeFile: string, afterFile: string, opts
 export async function runExportCommand(file: string, opts: { from?: string; dir?: string; redact?: boolean }, io: CommandIO = defaultIO): Promise<number> {
   try {
     if (!/\.har$/i.test(file)) throw new Error('the file name must end with .har');
-    const from = opts.from ?? path.join(opts.dir ?? DEFAULT_DATA_DIR, 'history.json');
+    const from = opts.from ?? path.join(opts.dir ?? findDataDir(), 'history.json');
     const logs = await readLogFile(from);
     const text = JSON.stringify(toHar(opts.redact === false ? logs : logs.map((log) => redactLog(log))), null, 2);
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -427,7 +427,7 @@ async function parseImport(content: string, dir: string): Promise<PostmanImport>
 
 /** Implements `api-debugger import <file>` for OpenAPI descriptions, HAR files, and Postman collections and environments. */
 export async function runImportCommand(file: string, opts: { dir?: string }, io: CommandIO = defaultIO): Promise<number> {
-  const dir = opts.dir ?? DEFAULT_DATA_DIR;
+  const dir = opts.dir ?? findDataDir();
   try {
     const { kind, name, auth, requests, variables, notes } = await parseImport(file === '-' ? await io.readStdin() : await fs.readFile(file, 'utf8'), dir);
     const count = Object.keys(variables).length;

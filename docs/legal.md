@@ -26,7 +26,7 @@ API Debugger is provided **"as is", without warranty of any kind**, and the auth
 
 ## Privacy
 
-**The tool** collects nothing about you. It has no telemetry, analytics or "phone home": it only contacts the URLs you request, and everything it saves (collections, environment, history) stays in your data directory, by default `.api-debugger/` in your project.
+**The tool** collects nothing about you. It has no telemetry, analytics or "phone home": it only contacts the URLs you request, and everything it saves (collections, environment, history) stays in your data directory, by default `~/.api-debugger/`, or `.api-debugger/` in a project that has one.
 
 **This website** sets no cookies and uses no analytics, trackers, ads or third-party scripts, fonts or images. Its search runs entirely in your browser. The site is hosted on [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection) and served through [JS.ORG](https://js.org) on Cloudflare's network. Like any web host, those services may process technical data such as your IP address to deliver and secure the site, under their own privacy policies.
 

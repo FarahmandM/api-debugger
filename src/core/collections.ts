@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Collection, SavedRequest } from './types.js';
@@ -6,6 +8,24 @@ import { readDataFile, writePrivateFile } from './files.js';
 import { normalizeFolder } from './folders.js';
 
 export const DEFAULT_DATA_DIR = '.api-debugger';
+
+/**
+ * Where the commands keep their data without `--dir`: `.api-debugger` in the
+ * current folder if there is one (a project's own collections), otherwise in
+ * the home folder. Folders further up aren't searched: in a place like /tmp,
+ * someone else could have put one there.
+ */
+export function findDataDir(): string {
+  if (statSync(DEFAULT_DATA_DIR, { throwIfNoEntry: false })?.isDirectory()) return DEFAULT_DATA_DIR;
+  const home = os.homedir();
+  return path.isAbsolute(home) ? path.join(home, DEFAULT_DATA_DIR) : DEFAULT_DATA_DIR;
+}
+
+/** A path as people write it: `~/.api-debugger`. */
+export function shortPath(file: string): string {
+  const home = os.homedir();
+  return path.isAbsolute(home) && home !== path.parse(home).root && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file;
+}
 
 /** Turns a display name into a file-safe id. */
 export function slugify(name: string): string {

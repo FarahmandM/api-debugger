@@ -51,7 +51,7 @@ npx api-debugger
 
 ## 1. Interactive TUI
 
-Run without arguments to open the full-screen UI. It reads and writes `./.api-debugger/` by default; use `--dir` to point elsewhere.
+Run without arguments to open the full-screen UI. It keeps your data in `~/.api-debugger/`. If the current folder has its own `.api-debugger/`, it uses that one: run `mkdir .api-debugger` in a project to keep its collections there. Use `--dir` to point elsewhere.
 
 ```bash
 api-debugger
@@ -148,7 +148,7 @@ Subcommands: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, plus `r
 | `--fail` | Exit with code 22 for HTTP status ≥ 400 |
 | `--max-body <bytes>` | Largest response body to read (default 10 MB) |
 | `--cacert`, `--cert`, `--key`, `--cert-host` | [Company and client certificates](https://api-debugger.js.org/guide/cli#certificates) |
-| `--dir <path>` | Where to read `environment.json` from (default `.api-debugger`) |
+| `--dir <path>` | Where to read `environment.json` from (default: `.api-debugger` in the current folder if it exists, otherwise `~/.api-debugger`) |
 
 ### Run a collection as a test
 

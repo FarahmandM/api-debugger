@@ -173,7 +173,7 @@ If someone changes the collection to send the variable anywhere else, the run st
 | `--bail` | Stop after the first failure |
 | `-t, --timeout <ms>` | Abort each request after this long (default 30000) |
 | `-o, --output <file>` | Append the exchanges to a JSON log file, or a [HAR file](./collections#har) with a name ending in `.har` (redacted unless `--no-redact`) |
-| `--dir <path>` | Data directory (default `.api-debugger`) |
+| `--dir <path>` | Data directory (default: `.api-debugger` in the current folder if it exists, otherwise `~/.api-debugger`) |
 
 ## In CI
 

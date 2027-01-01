@@ -3,6 +3,7 @@ import { Box, Text } from 'ink';
 import { useAppStore, resultKey, InspectorView, AppState, StoreContext } from '../../store/useAppStore.js';
 import { LogData } from '../../core/types.js';
 import { containsRedacted, redactBody, redactHeaders, redactLog, redactUrl, redactValues } from '../../core/redactor.js';
+import { shortPath } from '../../core/collections.js';
 import { formatBody } from '../../core/body.js';
 import { redactForm } from '../../core/form.js';
 import { describeAuth, withCollectionAuth } from '../../core/auth.js';
@@ -48,7 +49,7 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     return {
       lines: [
         { text: clean(item.collection.name), bold: true },
-        { text: clean(`${item.collection.requests.length} request(s) · ${state.dataDir}/collections/${item.collection.id}.json`), dim: true },
+        { text: clean(`${item.collection.requests.length} request(s) · ${shortPath(state.dataDir)}/collections/${item.collection.id}.json`), dim: true },
         ...(item.collection.auth ? [{ text: clean(`Auth: ${state.redact ? describeAuth(item.collection.auth) : item.collection.auth}`) }] : []),
         { text: '' },
         { text: 'Enter collapses/expands · F7 adds a request · F8 deletes the collection', dim: true },
@@ -69,7 +70,7 @@ export function inspectorLines(state: AppState, view: InspectorView): { title?: 
     return {
       lines: [
         { text: `History (${item.count})`, bold: true },
-        { text: `Every request sent from the TUI is kept in ${state.dataDir}/history.json.`, dim: true },
+        { text: `Every request sent from the TUI is kept in ${shortPath(state.dataDir)}/history.json.`, dim: true },
         { text: 'F8 clears it.', dim: true },
       ],
     };

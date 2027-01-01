@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { Box, Text, useApp } from 'ink';
 import type { StoreApi } from 'zustand';
+import { shortPath } from '../core/collections.js';
 import { AppState, StoreContext, useAppStore } from '../store/useAppStore.js';
 import { useKeys } from './hooks/useKeys.js';
 import { useTerminalSize } from './hooks/useTerminalSize.js';
@@ -149,7 +150,7 @@ const Screen: React.FC = () => {
     <Box flexDirection="column" width={columns} height={rows}>
       <Box width={columns}>
         <Text backgroundColor={production ? 'red' : 'blue'} color="whiteBright" bold wrap="truncate-end">
-          {` API Debugger  │  ${dataDir}  │  ${hasEnvironments ? `env ${environment ?? 'none'}  │  ` : ''}secrets ${redact ? 'masked' : 'VISIBLE'}`.padEnd(columns)}
+          {` API Debugger  │  ${shortPath(dataDir)}  │  ${hasEnvironments ? `env ${environment ?? 'none'}  │  ` : ''}secrets ${redact ? 'masked' : 'VISIBLE'}`.padEnd(columns)}
         </Text>
       </Box>
 

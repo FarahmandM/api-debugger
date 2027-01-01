@@ -41,7 +41,7 @@ Without a scheme, `http://` is assumed: `api-debugger get localhost:3000/health`
 | `--fail` | Exit with code `22` when the status is 400 or above |
 | `--max-body <bytes>` | Largest response body to read (default 10 MB). With `--raw`, a bigger body is an error |
 | `--cacert`, `--cert`, `--key`, `--cert-host` | [Certificates](#certificates) |
-| `--dir <path>` | Where `environment.json` lives, for <code v-pre>{{variables}}</code> (default `.api-debugger`) |
+| `--dir <path>` | Where `environment.json` lives, for <code v-pre>{{variables}}</code> (default: `.api-debugger` in the current folder if it exists, otherwise `~/.api-debugger`) |
 | `-h, --help` | Help for the command |
 
 Placeholders work in `-d @file` and `-d @-` bodies too. When environment variables are sent to a host that came from a <code v-pre>{{variable}}</code>, or their placeholders came from a file, the CLI prints a `note:` on stderr naming them and the destination, so a file or `environment.json` from someone else can't send them quietly.
@@ -96,7 +96,7 @@ api-debugger get https://api.github.com/users/octocat --raw | jq .login
 # Keep a log of what you sent
 api-debugger get https://api.example.com/me -H "Authorization: Bearer $TOKEN" -o requests.json
 
-# Variables from .api-debugger/environment.json and the shell
+# Variables from environment.json in the data directory and the shell
 api-debugger get "{{base}}/users" -H "Authorization: Bearer {{\$env.API_TOKEN}}"
 ```
 

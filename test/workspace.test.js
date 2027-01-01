@@ -136,7 +136,7 @@ test('run: saved values reach later requests, checks decide the exit code', asyn
   assert.match(one.text, /1 passed/);
   const none = io();
   assert.equal(await runCollectionCommand('zzz', { dir }, none), 1);
-  assert.match(none.text, /no collection, folder or request "zzz". Collections: api/);
+  assert.match(none.text, /no collection, folder or request "zzz". Collections in .*: api/);
 });
 
 test('run: a collection cannot send variables or files without permission, or to a host a response picks', async (t) => {

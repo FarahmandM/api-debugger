@@ -1,6 +1,17 @@
 # Collections & variables
 
-Everything the TUI saves lives in one data directory, `.api-debugger/` in the current folder by default. Use `--dir` to choose another. You need permission to write there: if the TUI says it can't save, start it in a folder of your own, or use for example `--dir ~/.api-debugger`.
+Everything the TUI saves lives in one data directory:
+
+- **`~/.api-debugger/`** by default, so your requests are there wherever you start it.
+- **`.api-debugger/` in the current folder**, if it exists. Use this for collections that belong to a project and are shared with your team. Create it once:
+
+  ```bash
+  mkdir .api-debugger
+  ```
+
+- **Any other folder** with `--dir <path>`.
+
+The title bar shows which one is used. Only the current folder is looked at, not the ones above it, so start API Debugger in the project's main folder. The same goes for `run`, `import`, `export` and single requests.
 
 ```
 .api-debugger/

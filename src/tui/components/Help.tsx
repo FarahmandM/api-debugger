@@ -28,8 +28,8 @@ const ROWS: [string, string][] = [
 ];
 
 const NOTE =
-  'Digits 1–9 and 0 work as F1–F10. Collections live in .api-debugger/collections/*.json and can be committed. ' +
-  'Use {{name}} in URLs, headers and bodies to read variables from .api-debugger/environment.json, or {{$env.NAME}} for environment variables.';
+  'Digits 1–9 and 0 work as F1–F10. Everything is saved in ~/.api-debugger, or in .api-debugger of the current folder if it has one: create it for collections that belong to a project. ' +
+  'Use {{name}} in URLs, headers and bodies to read variables from environment.json there, or {{$env.NAME}} for environment variables.';
 
 /** Splits text at spaces into lines of at most `width` characters. */
 function wrapWords(text: string, width: number): string[] {

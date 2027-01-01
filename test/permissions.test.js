@@ -13,7 +13,7 @@ test('the TUI says what to do when it cannot save', { skip: process.platform ===
   t.after(() => fs.chmod(dir, 0o755).catch(() => undefined));
   const store = createAppStore({ dataDir: path.join(dir, '.api-debugger') });
   await store.getState().load();
-  const expected = `No permission to save in ${dir}. Start in a folder of your own, or use --dir`;
+  const expected = `No permission to save in ${dir}. Use --dir to choose another folder`;
   assert.deepEqual(store.getState().status, { text: expected, tone: 'warning' });
 
   store.getState().newRequest();

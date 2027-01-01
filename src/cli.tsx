@@ -1,11 +1,11 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { render } from 'ink';
-import { Command, Option } from 'commander';
+import { Command } from 'commander';
 import { App } from './tui/App.js';
 import { createAppStore } from './store/useAppStore.js';
 import { RunCommandOptions, runCollectionCommand, runDiffCommand, runExportCommand, runImportCommand, runRequestCommand, RequestCommandOptions } from './commands.js';
-import { DEFAULT_DATA_DIR } from './core/collections.js';
+import { findDataDir } from './core/collections.js';
 import { HTTP_METHODS } from './core/types.js';
 import { loadTlsFetch, TlsFiles } from './core/tls.js';
 
@@ -17,6 +17,8 @@ function readVersion(): string {
     return '0.0.0';
   }
 }
+
+const DIR_DEFAULT = '(default: .api-debugger in this folder if it exists, otherwise ~/.api-debugger)';
 
 const collect = (value: string, previous: string[] = []) => [...previous, value];
 
@@ -41,7 +43,7 @@ function addRequestOptions(cmd: Command): Command {
     .option('--fail', 'exit with code 22 when the status is 400 or above')
     .option('--max-body <bytes>', 'largest response body to read (default: 10 MB)')
     .option('-e, --env <name>', 'environment to use, from environments/<name>.json')
-    .option('--dir <path>', 'data directory with environment.json', DEFAULT_DATA_DIR);
+    .option('--dir <path>', `data directory with environment.json ${DIR_DEFAULT}`);
 }
 
 async function run(method: string, url: string, opts: RequestCommandOptions) {
@@ -55,11 +57,11 @@ addTlsOptions(program)
   .name('api-debugger')
   .description('Debug HTTP APIs from the terminal. Run without a command to open the interactive TUI.')
   .version(readVersion())
-  .addOption(new Option('--dir <path>', 'data directory for collections, history and environment').default(DEFAULT_DATA_DIR))
+  .option('--dir <path>', `data directory for collections, history and environment ${DIR_DEFAULT}`)
   .option('--no-redact', 'show secrets in the TUI by default')
   .option('-e, --env <name>', 'environment to start with, from environments/<name>.json')
   .option('--no-cookies', 'do not keep cookies between requests')
-  .action(async (opts: { dir: string; redact: boolean; cookies: boolean; env?: string } & TlsFiles) => {
+  .action(async (opts: { dir?: string; redact: boolean; cookies: boolean; env?: string } & TlsFiles) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       console.error('The interactive TUI needs a terminal. Use a subcommand instead, e.g. `api-debugger get <url>`.\n');
       program.outputHelp();
@@ -70,7 +72,7 @@ addTlsOptions(program)
     let store: ReturnType<typeof createAppStore>;
     try {
       const fetch = await loadTlsFetch(opts);
-      store = createAppStore({ dataDir: opts.dir, redact: opts.redact, environment: opts.env, cookies: opts.cookies, fetch });
+      store = createAppStore({ dataDir: opts.dir ?? findDataDir(), redact: opts.redact, environment: opts.env, cookies: opts.cookies, fetch });
       await store.getState().load();
     } catch (err) {
       console.error(`error: ${(err as Error).message}`);
@@ -114,7 +116,7 @@ addTlsOptions(program.command('run <target>'))
   .option('-t, --timeout <ms>', 'abort each request after this many milliseconds (default: 30000)')
   .option('-o, --output <file>', 'append the exchanges to a JSON log file, or to a HAR file if it ends with .har')
   .option('--no-redact', 'write secrets to the log file instead of masking them')
-  .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
+  .option('--dir <path>', `data directory ${DIR_DEFAULT}`)
   .action(async (target: string, opts: RunCommandOptions) => {
     process.exitCode = await runCollectionCommand(target, opts);
   });
@@ -122,7 +124,7 @@ addTlsOptions(program.command('run <target>'))
 program
   .command('import <file>')
   .description('import an OpenAPI description, a HAR file, or a Postman collection or environment (- reads stdin)')
-  .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
+  .option('--dir <path>', `data directory ${DIR_DEFAULT}`)
   .action(async (file: string, opts: { dir?: string }) => {
     process.exitCode = await runImportCommand(file, opts);
   });
@@ -142,7 +144,7 @@ program
   .description('write the history, or a JSON log file, as a HAR file for browsers and other tools')
   .option('--from <file>', "JSON log file to read (default: the TUI's history)")
   .option('--no-redact', "don't mask secrets that the log file holds")
-  .option('--dir <path>', 'data directory', DEFAULT_DATA_DIR)
+  .option('--dir <path>', `data directory ${DIR_DEFAULT}`)
   .action(async (file: string, opts: { from?: string; dir?: string; redact?: boolean }) => {
     process.exitCode = await runExportCommand(file, opts);
   });
