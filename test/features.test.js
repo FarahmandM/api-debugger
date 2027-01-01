@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { stripVTControlCharacters } from 'node:util';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -377,11 +378,13 @@ test('the editor and the help fit small terminals', async () => {
     await delay(40);
   };
   const fits = (rows, text) => {
-    const lines = ui.lastFrame().split('\n');
-    assert.ok(lines.length <= rows, `${lines.length} lines in ${rows}\n${ui.lastFrame()}`);
+    // In a real terminal, Node turns colours on for the tests.
+    const frame = stripVTControlCharacters(ui.lastFrame());
+    const lines = frame.split('\n');
+    assert.ok(lines.length <= rows, `${lines.length} lines in ${rows}\n${frame}`);
     assert.match(lines[1], /^╔═+╗$/);
-    assert.ok(lines.some((l) => /^╚═+╝$/.test(l)), ui.lastFrame());
-    assert.match(ui.lastFrame(), text);
+    assert.ok(lines.some((l) => /^╚═+╝$/.test(l)), frame);
+    assert.match(frame, text);
   };
   try {
     for (const rows of [40, 24, 20, 15]) {
@@ -392,7 +395,7 @@ test('the editor and the help fit small terminals', async () => {
         fits(rows, new RegExp(`║ › ${label} `));
         ui.stdin.write('\t');
       }
-      if (rows === 20) assert.match(ui.lastFrame(), /Name +Listing/);
+      if (rows === 20) assert.match(stripVTControlCharacters(ui.lastFrame()), /Name +Listing/);
       store.getState().cancelEditor();
       await delay(20);
       ui.stdin.write('?');
