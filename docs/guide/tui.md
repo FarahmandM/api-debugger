@@ -44,7 +44,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
 | <kbd>E</kbd> | Switch [environment](./collections#environments) |
 | <kbd>K</kbd> | Clear the [cookies](./collections#cookies) that responses set, and OAuth tokens |
-| <kbd>q</kbd> <kbd>F10</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit. Many terminals, such as Ptyxis and GNOME Terminal, open their own menu with <kbd>F10</kbd>: use <kbd>q</kbd> there |
+| <kbd>q</kbd> <kbd>Q</kbd> <kbd>F10</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit. Many terminals, such as Ptyxis and GNOME Terminal, open their own menu with <kbd>F10</kbd>: use <kbd>q</kbd> there |
 
 ::: tip No function keys?
 Some terminals, laptops and tmux setups capture F-keys. The digits work instead, like in Midnight Commander: <kbd>1</kbd> is Help, <kbd>2</kbd> is Send, through to <kbd>0</kbd> for Quit. So do the letter shortcuts in the table.
@@ -151,6 +151,10 @@ Secrets are masked before history is written to disk, even while <kbd>F9</kbd> s
 ## Environment variables
 
 Before sending a request that uses <code v-pre>{{$env.NAME}}</code>, the TUI asks, for example *Send environment variable API_TOKEN to https://api.example.com? [y/N]*. This protects you from collections you didn't write, such as ones in a cloned repository, quietly sending your secrets elsewhere. Press <kbd>y</kbd> to send. The answer is remembered until you quit, for that request, origin and values; a change to any of them asks again.
+
+Values [saved](./testing#use-a-response-in-the-next-request) from the response to such a request, like a session token, are treated the same way: they go back to the host they came from, and you're asked before another host gets them.
+
+Text pasted into the main screen or a question does nothing, so it can't send, delete or approve something by accident. Pasting works in the editor, the search and the import field.
 
 Such a request doesn't follow a redirect to another origin (you see the 3xx response and a note instead), and the values are masked on screen and in history wherever they appear.
 

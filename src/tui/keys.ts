@@ -22,6 +22,8 @@ export interface Key {
   /** The typed character(s) for `text`, the letter for ctrl combos. */
   input: string;
   ctrl: boolean;
+  /** Arrived together with other text, so it was pasted rather than typed. */
+  pasted?: boolean;
 }
 
 const SEQUENCES: Record<string, KeyName> = {
@@ -42,6 +44,24 @@ const SEQUENCES: Record<string, KeyName> = {
 };
 
 const ESCAPE_RE = /^\x1b(?:\[\[[A-E]|\[[\d;]*[~A-Za-z]|O[A-Za-z])/;
+
+/**
+ * Reads keys from a stream of chunks. On a slow connection, the sequence of a
+ * key such as F10 can arrive in two parts: its start is kept for the next
+ * chunk, because the rest alone (`21~`) would look like typed digits.
+ */
+export function createKeyReader(): (data: string) => Key[] {
+  let start = '';
+  return (data) => {
+    const text = start + data;
+    start = /\x1b(?:\[\[?[\d;]*|O)$/.exec(text.slice(-32))?.[0] ?? '';
+    const keys = parseKeys(text.slice(0, text.length - start.length));
+    // A key that is held down can arrive several times at once.
+    const typed = keys.filter((k) => (k.name === 'text' && !k.ctrl) || k.name === 'return');
+    const pasted = typed.some((k) => k.input !== typed[0].input || k.name !== typed[0].name);
+    return pasted ? keys.map((k) => ({ ...k, pasted })) : keys;
+  };
+}
 
 /** Splits a raw stdin chunk into keys. A chunk may hold several keys or a paste. */
 export function parseKeys(data: string): Key[] {

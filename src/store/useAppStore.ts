@@ -29,7 +29,7 @@ import { TokenRequest, TokenStore } from '../core/oauth.js';
 import { CookieJar } from '../core/cookies.js';
 import { parseRetry, sleep } from '../core/retry.js';
 import { certificateHint } from '../core/tls.js';
-import { envPlaceholders, literalSecrets, onlyEnv } from '../core/secrets.js';
+import { envPlaceholders, literalSecrets, onlyEnv, placeholders } from '../core/secrets.js';
 import { parseCurl, toCurl } from '../core/curl.js';
 import { copyToClipboard, CopyResult } from '../tui/clipboard.js';
 import { matchesWords } from '../tui/search.js';
@@ -351,6 +351,10 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
     // Requests the user allowed to send environment variables, this session only.
     const approvedEnv = new Set<string>();
+    // Values saved from the response to a secret, such as a session token, are
+    // worth as much as the secret: where each one came from, so that you're
+    // asked before it goes to another host.
+    const behind = new Map<string, { env: string[]; origins: Set<string> }>();
     const tokens = new TokenStore();
     const jar = options.cookies === false ? undefined : new CookieJar();
     let inFlight: AbortController | undefined;
@@ -541,6 +545,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           const vars = await loadEnvironment(dataDir, next);
           if (get().sending) return; // its response belongs to the previous environment
           set({ vars, environment: next });
+          behind.clear();
           jar?.clear();
           tokens.clear();
           get().setStatus(next ? `Environment: ${next}` : 'No environment: only environment.json is used', 'info');
@@ -568,6 +573,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let body: string | undefined;
         let key: string | undefined;
         let usesEnv = false;
+        let carried = new Set<string>();
+        const sentTo = new Set<string>();
+        const sentWhat = () => (uploads.length && !usesEnv ? 'files' : 'environment variables, or values made from them');
         let parts: FormPart[] | undefined;
         let uploads: string[] = [];
         const saved = item.type === 'request' ? withCollectionAuth(item.collection, item.request) : undefined;
@@ -612,7 +620,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             }
             uploads = formFiles(parts);
           }
-          if (names.length || uploads.length) {
+          const derived = placeholders(saved!).filter((n) => behind.has(n));
+          carried = new Set([...names, ...derived.flatMap((n) => behind.get(n)!.env)]);
+          if (names.length || uploads.length || derived.length) {
             // Approval is per origin (scheme + host + port): approving
             // https://api.example.com doesn't approve plain http.
             let host = url;
@@ -625,12 +635,16 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             // another form): if one changes, you're asked again.
             const valueHash = createHash('sha256').update(JSON.stringify(names.map((n) => process.env[n] ?? null))).digest('hex');
             const tokenOrigin = tokenOriginOf(saved!, get().vars, env);
-            const approval = `${key}\n${host}\n${tokenOrigin ?? ''}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}`;
-            if (!approvedEnv.has(approval)) {
+            sentTo.add(host);
+            if (tokenOrigin) sentTo.add(tokenOrigin);
+            const foreign = derived.filter((n) => [...sentTo].some((to) => !behind.get(n)!.origins.has(to)));
+            const approval = `${key}\n${host}\n${tokenOrigin ?? ''}\n${names.join(',')}\n${valueHash}\n${JSON.stringify(uploads)}\n${foreign.join(',')}`;
+            if ((names.length || uploads.length || foreign.length) && !approvedEnv.has(approval)) {
               const message = [
                 names.length ? `Send environment variable${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '',
-                uploads.length ? `${names.length ? 'and upload' : 'Upload'} ${uploads.map((f) => JSON.stringify(get().redact ? redactValues(f, Object.values(env) as string[]) : f)).join(', ')}` : '',
-              ].filter(Boolean).join(' ') + ` to ${tokenOrigin && names.length && tokenOrigin !== host ? `${tokenOrigin} (for a token) and ` : ''}${host}?`;
+                foreign.length ? `${names.length ? 'and' : 'Send'} ${foreign.map((n) => `{{${n}}}`).join(', ')}, which came from another host for ${[...new Set(foreign.flatMap((n) => behind.get(n)!.env))].join(', ')},` : '',
+                uploads.length ? `${names.length || foreign.length ? 'and upload' : 'Upload'} ${uploads.map((f) => JSON.stringify(get().redact ? redactValues(f, Object.values(env) as string[]) : f)).join(', ')}` : '',
+              ].filter(Boolean).join(' ') + ` to ${tokenOrigin && (names.length || foreign.length) && tokenOrigin !== host ? `${tokenOrigin} (for a token) and ` : ''}${host}?`;
               // It has to fit on the screen to be a real question.
               if (message.length > 800) {
                 get().setStatus('Not sent: this request uses too many environment variables or files to ask about', 'error');
@@ -648,7 +662,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
               });
               return;
             }
-            usesEnv = names.length > 0;
+            usesEnv = carried.size > 0;
             const values = names.map((n) => process.env[n]).filter((v): v is string => !!v);
             set((s) => ({ secretValues: [...new Set([...s.secretValues, ...values])] }));
           }
@@ -729,6 +743,14 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
         let error: Error | undefined;
         let captured: ReturnType<typeof evaluate> | undefined;
         let tries = 0;
+        if (jar) {
+          jar.watch = {
+            names: carried,
+            check: (names, to) => {
+              if (names.length) sentTo.add(new URL(to).origin);
+            },
+          };
+        }
         try {
           for (;;) {
             ({ data, error } = await attempt());
@@ -747,6 +769,12 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           set({ sending: false });
           fail(err);
           return;
+        } finally {
+          if (jar) jar.watch = undefined;
+        }
+        for (const name of Object.keys(captured?.values ?? {})) {
+          if (carried.size) behind.set(name, { env: [...carried], origins: new Set(sentTo) });
+          else behind.delete(name);
         }
         if (captured) set((s) => ({ vars: { ...s.vars, ...captured.values } }));
         const checks = captured?.checks ?? [];
@@ -780,7 +808,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
             const hint = certificateHint(error.message);
             get().setStatus(hint ? `${shown}: ${hint}` : shown, 'error');
           } else if (stoppedAt) {
-            get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends ${usesEnv ? 'environment variables' : 'files'}`, 'warning');
+            get().setStatus(`${data.response.status}: not following the redirect to ${stoppedAt}, because this request sends ${sentWhat()}`, 'warning');
           } else if (historyError) {
             get().setStatus(`${data.response.status}, but history was not saved: ${historyError.message}`, 'warning');
           } else if (captured?.missing.length) {

@@ -13,10 +13,16 @@ export const DEFAULT_DATA_DIR = '.api-debugger';
  * Where the commands keep their data without `--dir`: `.api-debugger` in the
  * current folder if there is one (a project's own collections), otherwise in
  * the home folder. Folders further up aren't searched: in a place like /tmp,
- * someone else could have put one there.
+ * someone else could have put one there. For the same reason, another user's
+ * folder isn't used when the current folder is such a place.
  */
 export function findDataDir(): string {
-  if (statSync(DEFAULT_DATA_DIR, { throwIfNoEntry: false })?.isDirectory()) return DEFAULT_DATA_DIR;
+  const own = statSync(DEFAULT_DATA_DIR, { throwIfNoEntry: false });
+  if (own?.isDirectory()) {
+    // The sticky bit marks folders that everyone may write to. Windows has neither.
+    const shared = process.getuid && (statSync('.').mode & 0o1002) === 0o1002;
+    if (!shared || own.uid === process.getuid!()) return DEFAULT_DATA_DIR;
+  }
   const home = os.homedir();
   return path.isAbsolute(home) ? path.join(home, DEFAULT_DATA_DIR) : DEFAULT_DATA_DIR;
 }

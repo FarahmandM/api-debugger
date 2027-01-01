@@ -119,6 +119,7 @@ Cookies that a response sets are sent with later requests, like in a browser: on
 
 - They are kept in memory only. They're gone when you quit, switch the environment or press <kbd>K</kbd>.
 - The Headers tab lists the names of the cookies that were sent. Values of `HttpOnly` cookies are masked everywhere.
+- Services where each subdomain belongs to someone else, such as `github.io` or `vercel.app`, can't set a cookie for all of them.
 - A `Cookie` header in the request wins over a stored cookie with the same name.
 - `--no-cookies` turns this off. One-off CLI requests never keep cookies.
 

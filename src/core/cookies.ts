@@ -25,10 +25,19 @@ const domainMatches = (host: string, domain: string) => host === domain || (host
 
 const SECOND_LEVEL = new Set(['ac', 'co', 'com', 'edu', 'go', 'gob', 'gov', 'gv', 'ltd', 'me', 'mil', 'ne', 'net', 'nhs', 'nom', 'or', 'org', 'plc', 'sch']);
 
+/** Hosting services where each subdomain belongs to someone else. */
+const SHARED = new Set([
+  'github.io', 'gitlab.io', 'pages.dev', 'workers.dev', 'vercel.app', 'netlify.app', 'herokuapp.com', 'web.app', 'firebaseapp.com', 'appspot.com',
+  'onrender.com', 'fly.dev', 'railway.app', 'azurewebsites.net', 'cloudfront.net', 'ngrok.io', 'ngrok.app', 'ngrok-free.app', 'trycloudflare.com', 'surge.sh', 'glitch.me', 'deno.dev',
+]);
+
+/** The same, but with regions or services in between, like `s3.amazonaws.com`. */
+const SHARED_BELOW = /(?:^|\.)(?:amazonaws\.com|run\.app)$/;
+
 /** `com`, or something like `co.uk`: a cookie for it would go to unrelated sites. */
 function isPublicSuffix(domain: string): boolean {
   const labels = domain.split('.');
-  return labels.length < 2 || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
+  return labels.length < 2 || SHARED.has(domain) || SHARED_BELOW.test(domain) || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
 }
 
 const pathMatches = (path: string, cookiePath: string) =>

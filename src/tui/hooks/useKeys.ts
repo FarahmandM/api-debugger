@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useStdin } from 'ink';
-import { Key, parseKeys } from '../keys.js';
+import { createKeyReader, Key } from '../keys.js';
 
 /**
  * Like Ink's useInput, but understands function keys, Home/End and pastes.
@@ -21,10 +21,11 @@ export function useKeys(handler: (key: Key) => void, isActive = true): void {
 
   useEffect(() => {
     if (!isActive || !internal_eventEmitter) return;
+    const read = createKeyReader();
     const onInput = (data: string | Buffer) => {
       const text = typeof data === 'string' ? data : data.toString('utf8');
       if (text === '\x03') return; // Ctrl+C is handled by Ink
-      for (const key of parseKeys(text)) handlerRef.current(key);
+      for (const key of read(text)) handlerRef.current(key);
     };
     internal_eventEmitter.on('input', onInput);
     return () => {

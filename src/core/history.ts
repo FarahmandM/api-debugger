@@ -9,8 +9,12 @@ import { Har, isHar, toHar } from './har.js';
 // read-modify-write over each other.
 const queues = new Map<string, Promise<unknown>>();
 
+/** Entries waiting to be appended to a file, all at once. */
+const batches = new Map<string, { entries: { data: LogData; maxEntries?: number }[]; done: Promise<void> }>();
+
 function enqueue<T>(filepath: string, task: () => Promise<T>): Promise<T> {
   const key = path.resolve(filepath);
+  batches.delete(key); // what is appended from now on comes after this task
   const previous = queues.get(key) ?? Promise.resolve();
   const next = previous.then(task, task);
   const settled = next.catch(() => undefined);
@@ -55,6 +59,15 @@ async function readHarFile(filepath: string): Promise<Har> {
 
 const writeAtomic = writePrivateFile;
 
+function isSerializable(value: unknown): boolean {
+  try {
+    JSON.stringify(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Appends a debug log to a JSON array file on disk, creating it if needed.
  * Used by the CLI (`-o log.json`), the middleware (`exportJson`) and the TUI.
@@ -64,16 +77,40 @@ const writeAtomic = writePrivateFile;
  * written atomically and readable by its owner only.
  */
 export function exportToJson(data: LogData, filepath: string, maxEntries?: number): Promise<void> {
-  const newest = <T>(entries: T[]) => (maxEntries && entries.length > maxEntries ? entries.slice(-maxEntries) : entries);
-  return enqueue(filepath, async () => {
-    if (isHarFile(filepath)) {
-      const har = await readHarFile(filepath);
-      har.log.entries = newest([...har.log.entries, ...toHar([data]).log.entries]);
-      return writeAtomic(filepath, JSON.stringify(har, null, 2));
+  const key = path.resolve(filepath);
+  // The whole file is written again each time. On a busy server, entries that
+  // arrive meanwhile are written together, or they would pile up in memory.
+  const waiting = batches.get(key);
+  if (waiting) {
+    waiting.entries.push({ data, maxEntries });
+    return waiting.done;
+  }
+  const entries = [{ data, maxEntries }];
+  const done = enqueue(filepath, async () => {
+    if (batches.get(key)?.entries === entries) batches.delete(key);
+    const har = isHarFile(filepath) ? await readHarFile(filepath) : undefined;
+    let all: unknown[] = har ? har.log.entries : await readArray(filepath);
+    for (const entry of entries) {
+      all.push(har ? toHar([entry.data]).log.entries[0] : entry.data);
+      if (entry.maxEntries && all.length > entry.maxEntries * 2) all = all.slice(-entry.maxEntries);
     }
-    const trimmed = newest([...(await readArray(filepath)), data]);
-    await writeAtomic(filepath, JSON.stringify(trimmed, null, 2));
+    const max = entries[entries.length - 1].maxEntries;
+    if (max && all.length > max) all = all.slice(-max);
+    const write = (list: unknown[]) => {
+      if (har) har.log.entries = list as Har['log']['entries'];
+      return writeAtomic(filepath, JSON.stringify(har ?? list, null, 2));
+    };
+    try {
+      await write(all);
+    } catch (err) {
+      // One entry that can't be written as JSON must not take the others with it.
+      const good = all.filter(isSerializable);
+      if (good.length < all.length) await write(good);
+      throw err;
+    }
   });
+  batches.set(key, { entries, done });
+  return done;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

@@ -32,7 +32,7 @@ const DIGIT_KEYS: Record<string, string> = {
   '1': 'f1', '2': 'f2', '3': 'f3', '4': 'f4', '5': 'f5', '6': 'f6', '7': 'f7', '8': 'f8', '9': 'f9', '0': 'f10',
 };
 const LETTER_KEYS: Record<string, string> = {
-  '?': 'f1', E: 'environment', K: 'cookies', m: 'mark', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10',
+  '?': 'f1', E: 'environment', K: 'cookies', m: 'mark', s: 'f2', v: 'f3', e: 'f4', c: 'f5', i: 'f6', n: 'f7', d: 'f8', r: 'f9', q: 'f10', Q: 'f10',
 };
 
 const Screen: React.FC = () => {
@@ -73,6 +73,8 @@ const Screen: React.FC = () => {
       if (edited && edited.value !== value) actions.setSearch(edited.value);
       return;
     }
+    // Here single letters do things: pasted text must not send, delete or approve anything.
+    if (key.pasted) return;
     if (actions.mode === 'confirm') {
       const ch = key.name === 'text' ? key.input.toLowerCase() : '';
       // Only Y confirms; Enter means "No", as the [y/N] prompt says.
