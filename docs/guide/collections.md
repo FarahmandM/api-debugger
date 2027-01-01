@@ -1,6 +1,6 @@
 # Collections & variables
 
-Everything the TUI saves lives in one data directory, `.api-debugger/` in the current folder by default. Use `--dir` to choose another.
+Everything the TUI saves lives in one data directory, `.api-debugger/` in the current folder by default. Use `--dir` to choose another. You need permission to write there: if the TUI says it can't save, start it in a folder of your own, or use for example `--dir ~/.api-debugger`.
 
 ```
 .api-debugger/

@@ -19,7 +19,7 @@ import {
 import { listEnvironments, loadEnvironment, missingVariables, resolveRequest, Variables } from '../core/environment.js';
 import { parseHeaderLines } from '../core/headers.js';
 import { limitBody } from '../core/body.js';
-import { restrictPermissions } from '../core/files.js';
+import { restrictPermissions, whyNotWritable } from '../core/files.js';
 import { buildFormData, formFiles, FormPart, parseFormLine, resolveForm } from '../core/form.js';
 import { CheckResult, checksStatus, evaluate, parseCheck, parseSave } from '../core/checks.js';
 import { hasNoBody, tokenOriginOf, withoutContentType } from '../core/runner.js';
@@ -314,6 +314,8 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
 
   return createStore<AppState>()((set, get) => {
     const fail = (err: unknown) => get().setStatus((err as Error).message ?? String(err), 'error');
+    /** The same for saving: "EACCES: permission denied, mkdir ..." doesn't say what to do. */
+    const failSaving = async (err: unknown) => fail(new Error((await whyNotWritable(collectionsStore.dir)) ?? (err as Error).message));
 
     const persistCollection = async (collection: Collection) => {
       await collectionsStore.save(collection);
@@ -423,6 +425,9 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           listEnvironments(dataDir),
         ]);
         set({ collections, history: [...stored].reverse(), vars, environments, cursor: 0 });
+        // Say so now, not after something was typed that can't be saved.
+        const problem = (await whyNotWritable(collectionsStore.dir)) ?? (await whyNotWritable(dataDir));
+        if (problem) get().setStatus(problem, 'warning');
         const { unreadable } = collectionsStore;
         if (unreadable.length) {
           get().setStatus(`Not valid collection files, left unchanged: ${unreadable.join(', ')}`, 'warning');
@@ -994,7 +999,7 @@ export function createAppStore(options: StoreOptions = {}): StoreApi<AppState> {
           }
           return true;
         } catch (err) {
-          fail(err);
+          await failSaving(err);
           return false;
         }
       },

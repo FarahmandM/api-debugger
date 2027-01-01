@@ -12,7 +12,7 @@ const BROWSE: [string, string][] = [
   ['7', 'New'],
   ['8', 'Del'],
   ['9', 'Redact'],
-  ['10', 'Quit'],
+  ['q', 'Quit'], // not 10: many terminals open their own menu with F10
 ];
 
 const EDIT: [string, string][] = [

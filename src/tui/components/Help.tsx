@@ -24,7 +24,7 @@ const ROWS: [string, string][] = [
   ['F9  r', 'Show or mask secrets'],
   ['E', 'Switch environment (environments/*.json)'],
   ['K', 'Clear cookies and OAuth tokens'],
-  ['F10 q  Ctrl+C', 'Quit'],
+  ['q  F10  Ctrl+C', 'Quit (many terminals use F10 themselves)'],
 ];
 
 const NOTE =

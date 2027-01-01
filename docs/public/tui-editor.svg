@@ -123,6 +123,7 @@
 <text x="150.4" y="491" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" opacity="0.55">-</text>
 <text x="847.6" y="491" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="509" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
+<text x="49.6" y="509" fill="#64748b" textLength="42.0" lengthAdjust="spacingAndGlyphs">Retry</text>
 <text x="847.6" y="509" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="16.0" y="527" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
 <text x="847.6" y="527" fill="#22d3ee" textLength="8.4" lengthAdjust="spacingAndGlyphs">║</text>
@@ -130,7 +131,7 @@
 <text x="16.0" y="563" fill="#4ade80" textLength="25.2" lengthAdjust="spacingAndGlyphs">201</text>
 <text x="49.6" y="563" fill="#4ade80" textLength="58.8" lengthAdjust="spacingAndGlyphs">Created</text>
 <text x="116.8" y="563" fill="#4ade80" textLength="16.8" lengthAdjust="spacingAndGlyphs">in</text>
-<text x="142.0" y="563" fill="#4ade80" textLength="33.6" lengthAdjust="spacingAndGlyphs">25ms</text>
+<text x="142.0" y="563" fill="#4ade80" textLength="33.6" lengthAdjust="spacingAndGlyphs">20ms</text>
 <text x="16.0" y="581" fill="#cbd5e1" textLength="8.4" lengthAdjust="spacingAndGlyphs" font-weight="700">2</text>
 <rect x="24.4" y="568" width="193.2" height="18" fill="#22d3ee"/>
 <text x="24.4" y="581" fill="#1e293b" textLength="33.6" lengthAdjust="spacingAndGlyphs">Save</text>

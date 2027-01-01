@@ -6,6 +6,24 @@ import { randomBytes } from 'node:crypto';
 export const PRIVATE_FILE_MODE = 0o600;
 export const PRIVATE_DIR_MODE = 0o700;
 
+const isDenied = (err: unknown) => ['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code ?? '');
+
+const noPermission = (folder: string) => `No permission to save in ${path.resolve(folder)}. Start in a folder of your own, or use --dir`;
+
+/** Why nothing can be saved in a folder, which may not exist yet. Undefined when it can. */
+export async function whyNotWritable(folder: string): Promise<string | undefined> {
+  for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+    try {
+      await fs.access(at, fs.constants.W_OK | fs.constants.X_OK);
+      return undefined;
+    } catch (err) {
+      if (isDenied(err)) return noPermission(at);
+      // Missing: then its parent must allow creating it. Anything else is reported when saving.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || at === path.dirname(at)) return undefined;
+    }
+  }
+}
+
 /**
  * Writes a file atomically (temp file + rename) and readable by its owner
  * only. Missing directories are created owner-only too; existing ones are

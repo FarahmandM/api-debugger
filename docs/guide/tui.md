@@ -44,7 +44,7 @@ The active pane has a double cyan border. **Tab** switches panes.
 | <kbd>F9</kbd> <kbd>r</kbd> | Show or mask secrets |
 | <kbd>E</kbd> | Switch [environment](./collections#environments) |
 | <kbd>K</kbd> | Clear the [cookies](./collections#cookies) that responses set, and OAuth tokens |
-| <kbd>F10</kbd> <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
+| <kbd>q</kbd> <kbd>F10</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit. Many terminals, such as Ptyxis and GNOME Terminal, open their own menu with <kbd>F10</kbd>: use <kbd>q</kbd> there |
 
 ::: tip No function keys?
 Some terminals, laptops and tmux setups capture F-keys. The digits work instead, like in Midnight Commander: <kbd>1</kbd> is Help, <kbd>2</kbd> is Send, through to <kbd>0</kbd> for Quit. So do the letter shortcuts in the table.

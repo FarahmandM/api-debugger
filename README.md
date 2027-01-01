@@ -79,7 +79,7 @@ api-debugger --dir examples/.api-debugger
 | `F9` / `r` | Show or mask secrets |
 | `E` | Switch environment (`environments/*.json`) |
 | `K` | Clear cookies and OAuth tokens |
-| `F10` / `q` / `Ctrl+C` | Quit |
+| `q` / `F10` / `Ctrl+C` | Quit |
 
 In the editor, `Tab` / `Shift+Tab` (or `↑ ↓`) move between fields, `Enter` adds a line in the Headers and Body fields, `←/→` on the Method field cycles through common methods, `F2` / `Ctrl+S` saves and `Esc` cancels. Typing a new collection name creates that collection.
 
